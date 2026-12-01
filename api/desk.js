@@ -348,11 +348,85 @@ const fetchJson = async (url) => {
   return response.json();
 };
 
-const fetchScan = async () => {
-  if (scanCache?.expires > Date.now()) return scanCache.data;
+// Unofficial feeds (TradingView scanner, TradingView calendar, CNN Fear & Greed) fail quietly and
+// used to be replaced by the built-in sample tape. Retry a couple of times, then serve the last
+// good payload from this instance and from Redis, stamped with the time it was saved. Sample data
+// is only used when there is no last-good copy, and it stays labeled sample.
+const FEED_MEMORY = new Map();
+const FEED_TTL_SEC = 36 * 60 * 60;
+// Compared with Date.now() deltas, so this is milliseconds. 18 * 60 * 60 without the 1000
+// expired a last-good copy after about a minute.
+export const FEED_MAX_AGE_MS = 18 * 60 * 60 * 1000;
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const withRetry = async (fn, attempts = 3) => {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts - 1) await sleepMs(process.env.VITEST ? 0 : 200 * (attempt + 1));
+    }
+  }
+  throw lastError;
+};
+
+const encodeFeed = (value) => (value instanceof Map ? { __map: true, entries: [...value.entries()] } : value);
+const decodeFeed = (encoded) => (
+  encoded && encoded.__map === true && Array.isArray(encoded.entries) ? new Map(encoded.entries) : encoded
+);
+
+const rememberFeed = async (key, value) => {
+  const savedAt = Date.now();
+  const encoded = encodeFeed(value);
+  FEED_MEMORY.set(key, { savedAt, encoded });
+  if (!_kvUrl() || !_kvToken()) return;
+  try {
+    const saved = await redisCmd(["SET", `overwatch:feed:${key}`, JSON.stringify({ savedAt, encoded }), "EX", String(FEED_TTL_SEC)]);
+    if (saved !== "OK") throw new RedisError("Last-good feed write was not confirmed");
+  } catch (error) {
+    console.error(`rememberFeed ${key} failed:`, error?.message);
+  }
+};
+
+const recallFeed = async (key) => {
+  let record = FEED_MEMORY.get(key) || null;
+  if (!record && _kvUrl() && _kvToken()) {
+    try {
+      const raw = await redisCmd(["GET", `overwatch:feed:${key}`]);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && Number.isFinite(Number(parsed.savedAt)) && parsed.encoded !== undefined) {
+        record = { savedAt: Number(parsed.savedAt), encoded: parsed.encoded };
+        FEED_MEMORY.set(key, record);
+      }
+    } catch (error) {
+      console.error(`recallFeed ${key} failed:`, error?.message);
+    }
+  }
+  if (!record) return null;
+  const ageMs = Date.now() - Number(record.savedAt);
+  if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > FEED_MAX_AGE_MS) return null;
+  return { value: decodeFeed(record.encoded), savedAt: Number(record.savedAt), ageSec: Math.round(ageMs / 1000) };
+};
+
+// Tries the live fetch, stores it, and on failure returns the last good copy instead of throwing.
+const readThroughFeed = async (key, load) => {
+  try {
+    const value = await withRetry(load);
+    await rememberFeed(key, value);
+    return { value, feedQuality: "live", cachedAt: null, ageSec: 0 };
+  } catch (error) {
+    const cached = await recallFeed(key);
+    if (!cached) throw error;
+    console.error(`${key} feed failed; serving last-good cache from ${new Date(cached.savedAt).toISOString()}:`, error?.message);
+    return { value: cached.value, feedQuality: "stale", cachedAt: new Date(cached.savedAt).toISOString(), ageSec: cached.ageSec };
+  }
+};
+
+const fetchScanRows = async () => {
   const tickers = [...Object.values(SYMBOLS), ...SECTORS.map(([, symbol]) => symbol)];
-  const promise = fetch("https://scanner.tradingview.com/global/scan", {
+  const response = await fetch("https://scanner.tradingview.com/global/scan", {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -364,23 +438,31 @@ const fetchScan = async () => {
       columns: ["name", "description", "open", "close", "change", "change_abs", "high", "low"],
     }),
     signal: AbortSignal.timeout(9000),
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`Market scanner returned ${response.status}`);
-    const payload = await response.json();
-    return new Map((payload.data || []).map((row) => [
-      row.s,
-      {
-        dayOpen: row.d?.[2],
-        price: row.d?.[3],
-        changePct: row.d?.[4],
-        change: row.d?.[5],
-        dayHigh: row.d?.[6],
-        dayLow: row.d?.[7],
-        previousClose: Number.isFinite(Number(row.d?.[3])) && Number.isFinite(Number(row.d?.[5])) ? Number(row.d[3]) - Number(row.d[5]) : null,
-      },
-    ]));
   });
+  if (!response.ok) throw new Error(`Market scanner returned ${response.status}`);
+  const payload = await response.json();
+  return new Map((payload.data || []).map((row) => [
+    row.s,
+    {
+      dayOpen: row.d?.[2],
+      price: row.d?.[3],
+      changePct: row.d?.[4],
+      change: row.d?.[5],
+      dayHigh: row.d?.[6],
+      dayLow: row.d?.[7],
+      previousClose: Number.isFinite(Number(row.d?.[3])) && Number.isFinite(Number(row.d?.[5])) ? Number(row.d[3]) - Number(row.d[5]) : null,
+    },
+  ]));
+};
 
+const fetchScan = async () => {
+  if (scanCache?.expires > Date.now()) return scanCache.data;
+  const promise = readThroughFeed("scan", fetchScanRows).then((got) => ({
+    map: got.value instanceof Map ? got.value : new Map(),
+    feedQuality: got.feedQuality,
+    cachedAt: got.cachedAt,
+    ageSec: got.ageSec,
+  }));
   scanCache = { expires: Date.now() + 30_000, data: promise };
   try {
     return await promise;
@@ -423,11 +505,8 @@ const parseFearGreed = (payload) => {
   };
 };
 
-let fearGreedCache;
-const fetchFearGreed = async () => {
-  if (fearGreedCache?.expires > Date.now()) return fearGreedCache.data;
-
-  const promise = fetch("https://production.dataviz.cnn.io/index/fearandgreed/graphdata", {
+const fetchFearGreedOnce = async () => {
+  const response = await fetch("https://production.dataviz.cnn.io/index/fearandgreed/graphdata", {
     headers: {
       Accept: "application/json,text/plain,*/*",
       Origin: "https://www.cnn.com",
@@ -435,11 +514,20 @@ const fetchFearGreed = async () => {
       "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     },
     signal: AbortSignal.timeout(9000),
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`Fear & Greed source returned ${response.status}`);
-    return parseFearGreed(await response.json());
   });
+  if (!response.ok) throw new Error(`Fear & Greed source returned ${response.status}`);
+  return parseFearGreed(await response.json());
+};
 
+let fearGreedCache;
+const fetchFearGreed = async () => {
+  if (fearGreedCache?.expires > Date.now()) return fearGreedCache.data;
+  const promise = readThroughFeed("feargreed", fetchFearGreedOnce).then((got) => ({
+    ...got.value,
+    feedQuality: got.feedQuality,
+    cachedAt: got.cachedAt,
+    cacheAgeSec: got.ageSec,
+  }));
   fearGreedCache = { expires: Date.now() + 5 * 60_000, data: promise };
   try {
     return await promise;
@@ -521,8 +609,10 @@ const buildSampleCalendar = () => {
   return {
     source: "sample",
     asOf: "sample snapshot",
+    feedQuality: "sample",
     groups,
     flat: [...groups.today, ...groups.tomorrow, ...groups.upcoming],
+    structureCalendar: structureCalendarStatus(),
   };
 };
 
@@ -571,7 +661,18 @@ const normalizeCalendarEvent = (item) => {
   };
 };
 
-const FOMC_2026 = {
+// Decision day is the second day of each meeting (statement at 2:00pm ET).
+// 2026 dates: Federal Reserve, "FOMC announces its tentative meeting schedule for 2025 and 2026"
+// (August 9, 2024), https://www.federalreserve.gov/newsevents/pressreleases/monetary20240809a.htm
+// 2027 dates: Federal Reserve, "revised tentative schedule of FOMC meetings in 2027"
+// (November 12, 2026), https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
+// and the meeting calendar https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (updated November 18, 2026).
+// October 26–27, 2027 is a monetary-policy strategy meeting and does not announce a policy decision.
+// `projections` follows the Committee's quarterly Summary of Economic Projections cadence
+// (March, June, September, and the year-end meeting). The Nov 12, 2026 release moved the
+// year-end meeting from December to November and does not list SEP dates separately, so
+// November 2027 is tagged as that year-end projection meeting.
+const FOMC_MEETINGS = {
   "2026-01-28": { period: "January FOMC meeting", projections: false },
   "2026-03-18": { period: "March FOMC meeting", projections: true },
   "2026-04-29": { period: "April FOMC meeting", projections: false },
@@ -580,6 +681,14 @@ const FOMC_2026 = {
   "2026-09-16": { period: "September FOMC meeting", projections: true },
   "2026-10-28": { period: "October FOMC meeting", projections: false },
   "2026-12-09": { period: "December FOMC meeting", projections: true },
+  "2027-01-27": { period: "January FOMC meeting", projections: false },
+  "2027-03-17": { period: "March FOMC meeting", projections: true },
+  "2027-04-28": { period: "April FOMC meeting", projections: false },
+  "2027-06-09": { period: "June FOMC meeting", projections: true },
+  "2027-07-28": { period: "July FOMC meeting", projections: false },
+  "2027-09-15": { period: "September FOMC meeting", projections: true },
+  "2027-10-27": { period: "October FOMC strategy meeting", projections: false, decision: false },
+  "2027-11-17": { period: "November FOMC meeting", projections: true },
 };
 
 // Major scheduled liquidity events: quad/triple witching, index reconstitutions, MSCI rebalances.
@@ -644,9 +753,43 @@ const liquidityEventsForDate = (dateIso) => {
 
 const isFomcEvent = (event = {}) => /fomc|federal open market|rate decision|press conference|projection/i.test(event.event || "");
 
+// True once every hardcoded FOMC date and liquidity date is in the past, or the table's last
+// year is behind the current ET year. The TradingView feed can still be live; this warning is
+// about the manual structural calendar, which otherwise goes quiet with no signal.
+export const structureCalendarStatus = (now = new Date()) => {
+  const today = isoDate(now);
+  const year = etParts(now).year;
+  const fomcDates = Object.keys(FOMC_MEETINGS).sort();
+  const liqDates = Object.keys(LIQUIDITY_EVENTS).sort();
+  const lastFomc = fomcDates.at(-1) || "";
+  const lastLiq = liqDates.at(-1) || "";
+  const lastYear = Math.max(Number(lastFomc.slice(0, 4)) || 0, Number(lastLiq.slice(0, 4)) || 0);
+  const futureFomc = fomcDates.filter((date) => date >= today).length;
+  const futureLiquidity = liqDates.filter((date) => date >= today).length;
+  const stale = futureFomc === 0 || futureLiquidity === 0 || year > lastYear;
+  const message = stale
+    ? `The desk's FOMC and liquidity calendar has no future ${futureFomc === 0 ? "FOMC" : "liquidity"} events left (table runs through ${lastYear || "an unknown year"}). Update it before the next meeting — these dates are entered by hand.`
+    : "";
+  return { stale, throughYear: lastYear, futureFomc, futureLiquidity, message };
+};
+
 const fedFomcEventsForDate = (dateIso) => {
-  const meeting = FOMC_2026[dateIso];
+  const meeting = FOMC_MEETINGS[dateIso];
   if (!meeting) return [];
+  if (meeting.decision === false) {
+    return [{
+      date: dateIso,
+      time: "Time TBD",
+      event: "FOMC Monetary Policy Strategy Meeting",
+      importance: "high",
+      period: meeting.period,
+      actual: null,
+      forecast: null,
+      previous: null,
+      source: "Federal Reserve FOMC calendar",
+      note: "No policy decision is scheduled. The Federal Reserve's revised 2027 calendar (November 12, 2026) sets this meeting aside for a broad strategy discussion.",
+    }];
+  }
   const note = meeting.projections
     ? "Fed decision day with Summary of Economic Projections; can reset rates, yields, volatility and index direction."
     : "Fed decision day; the statement and press conference can reset rates, yields, volatility and index direction.";
@@ -824,15 +967,16 @@ const fetchEconomicCalendar = async () => {
   const weekEnd = addIsoDays(today, 7);
   const url = `https://economic-calendar.tradingview.com/events?from=${weekStart}T00:00:00.000Z&to=${weekEnd}T23:59:59.999Z&countries=US`;
 
-  const promise = fetch(url, {
-    headers: {
-      Accept: "application/json,text/plain,*/*",
-      Origin: "https://www.tradingview.com",
-      Referer: "https://www.tradingview.com/economic-calendar/",
-      "User-Agent": "Mozilla/5.0 (compatible; OverwatchDesk/1.0)",
-    },
-    signal: AbortSignal.timeout(9000),
-  }).then(async (response) => {
+  const loadCalendar = async () => {
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json,text/plain,*/*",
+        Origin: "https://www.tradingview.com",
+        Referer: "https://www.tradingview.com/economic-calendar/",
+        "User-Agent": "Mozilla/5.0 (compatible; OverwatchDesk/1.0)",
+      },
+      signal: AbortSignal.timeout(9000),
+    });
     if (!response.ok) throw new Error(`Economic calendar returned ${response.status}`);
     const payload = await response.json();
     const tradingViewEvents = (payload.result || [])
@@ -914,7 +1058,15 @@ const fetchEconomicCalendar = async () => {
       nextStructural,
       flat: [...todayEvents, ...tomorrowEvents, ...upcoming],
     };
-  });
+  };
+  const promise = readThroughFeed("calendar", loadCalendar).then((got) => ({
+    ...got.value,
+    feedQuality: got.feedQuality,
+    cachedAt: got.cachedAt,
+    cacheAgeSec: got.ageSec,
+    // Recompute on every read so a cached event list can't hide an exhausted structural table.
+    structureCalendar: structureCalendarStatus(),
+  }));
 
   calendarCache = { expires: Date.now() + 90_000, data: promise };
   try {
@@ -925,10 +1077,9 @@ const fetchEconomicCalendar = async () => {
   }
 };
 
-const fetchFlowScan = async () => {
-  if (flowCache?.expires > Date.now()) return flowCache.data;
+const fetchFlowRows = async () => {
   const tickers = FLOW_SYMBOLS.map(([, symbol]) => symbol);
-  const promise = fetch("https://scanner.tradingview.com/global/scan", {
+  const response = await fetch("https://scanner.tradingview.com/global/scan", {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -940,23 +1091,31 @@ const fetchFlowScan = async () => {
       columns: ["name", "description", "close", "change", "change_abs", "volume", "relative_volume_10d_calc"],
     }),
     signal: AbortSignal.timeout(9000),
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`Flow scanner returned ${response.status}`);
-    const payload = await response.json();
-    return new Map((payload.data || []).map((row) => [
-      row.s,
-      {
-        name: row.d?.[0],
-        description: row.d?.[1],
-        price: row.d?.[2],
-        changePct: row.d?.[3],
-        change: row.d?.[4],
-        volume: row.d?.[5],
-        relativeVolume: row.d?.[6],
-      },
-    ]));
   });
+  if (!response.ok) throw new Error(`Flow scanner returned ${response.status}`);
+  const payload = await response.json();
+  return new Map((payload.data || []).map((row) => [
+    row.s,
+    {
+      name: row.d?.[0],
+      description: row.d?.[1],
+      price: row.d?.[2],
+      changePct: row.d?.[3],
+      change: row.d?.[4],
+      volume: row.d?.[5],
+      relativeVolume: row.d?.[6],
+    },
+  ]));
+};
 
+const fetchFlowScan = async () => {
+  if (flowCache?.expires > Date.now()) return flowCache.data;
+  const promise = readThroughFeed("flow", fetchFlowRows).then((got) => ({
+    map: got.value instanceof Map ? got.value : new Map(),
+    feedQuality: got.feedQuality,
+    cachedAt: got.cachedAt,
+    ageSec: got.ageSec,
+  }));
   flowCache = { expires: Date.now() + 60_000, data: promise };
   try {
     return await promise;
@@ -1027,11 +1186,13 @@ const FINNHUB_RT_SYMBOLS = new Set([
   // Select Sector SPDR ETFs — Finnhub's free /quote covers US-listed ETFs in real time.
   "XLK", "XLF", "XLV", "XLE", "XLY", "XLP", "XLI", "XLB", "XLU", "XLRE", "XLC",
   "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA",
-  // AI-infra basket — US-listed equities + ADRs, all covered by Finnhub's free /quote. (SPCX is
-  // omitted deliberately: it's an uncertain symbol, so it falls back to the Yahoo/delayed path.)
-  "AVGO", "AMD", "MRVL", "MU", "ASML", "TSM", "ALAB", "CRWV", "VRT", "GEV",
-  // Healthcare-infra basket — all US-listed equities, covered by Finnhub's free /quote.
-  "UNH", "HCA", "UHS", "MCK", "CAH", "DGX", "TMO", "MDT", "SYK", "ISRG", "WELL", "VTR", "VEEV", "DOCS", "TEM",
+  // AI-infra basket — US-listed equities + ADRs, all covered by Finnhub's free /quote.
+  "AVGO", "AMD", "MRVL", "MU", "ASML", "TSM", "ALAB", "CRWV", "VRT", "GEV", "WULF",
+  // SpaceX Class A common stock, Nasdaq Global Select (SPCX), listed June 12, 2026.
+  // The symbol was reused; do not treat pre-2026 SPCX history as this company.
+  "SPCX",
+  // Healthcare basket — US-listed common stock and ADRs, covered by Finnhub's free /quote.
+  "UNH", "MRK", "GSK", "HCA", "UHS", "MCK", "CAH", "DGX", "TMO", "MDT", "SYK", "ISRG", "WELL", "VTR", "VEEV", "DOCS", "TEM",
   // Fintech/payments basket — all US-listed equities + one leveraged ETF, covered by Finnhub's free /quote.
   "ICE", "WU", "SOFI", "AXP", "MA", "V", "COF", "DFS", "AFRM", "PYPL", "PLTU",
   // Semiconductors basket (beyond the AI-infra crossover names above) — all US-listed.
@@ -1661,16 +1822,30 @@ const runBacktest = async (raw = {}) => {
 // as the Pine strategy on bar close). When a setup triggers, it's logged once per bar to a Redis
 // journal; later polls resolve open entries against fresh bars with the same fill model as the
 // backtester (fill at next bar open, stop counted before target, forced flat at (endHour−1):21 ET).
-// Detection only happens while a client polls — the desk being closed means missed signals, which
-// is the honest cost of not having an always-on worker.
+// The desk tab journals a signal only while a client is polling. A weekday cron on this same
+// function sweeps the default SPY · 1h config and writes a shared journal, so those bars are not
+// missed when nobody has the lab open. Hobby cron cannot run every bar — see vercel.json.
 const ALGO_JOURNAL_MAX = 200;
 const ALGO_LIVE_RANGES = { "15m": "30d", "30m": "30d", "1h": "6mo" }; // enough depth to warm the indicators
 const algoJournalKey = (uid) => `user:${uid}:algo:journal:v1`;
+const ALGO_CRON_KEY = "overwatch:algo:cron:v1";
+// Matches the Strategy Lab defaults in src/App.jsx (not algoParams' looser fallbacks).
+const ALGO_CRON_DEFAULTS = {
+  symbol: "SPY", interval: "1h",
+  emaLen: 21, atrMult: 2.5, rsiOS: 30, rsiOB: 70,
+  rr: 3, stopAtr: 1, startHour: 11, endHour: 16,
+  vixMin: 10, vixMax: 40, qtyPct: 100, vixMode: "sameday",
+  commission: 0, slippageBps: 0,
+};
 
-const algoEvalState = (bars, vixDays, p) => {
+const algoIndicators = (bars, p) => {
   const closes = bars.map((b) => b.c);
-  const ema = btEma(closes, p.emaLen), rsi = btRsi(closes, 14), atr = btAtr(bars, 14);
-  const i = bars.length - 1, b = bars[i], t = btEt(b.t);
+  return { ema: btEma(closes, p.emaLen), rsi: btRsi(closes, 14), atr: btAtr(bars, 14) };
+};
+
+const algoSignalAt = (bars, vixDays, p, ind, i) => {
+  const { ema, rsi, atr } = ind;
+  const b = bars[i], t = btEt(b.t);
   let vi = -1;
   while (vi + 1 < vixDays.length && vixDays[vi + 1].day <= t.day) vi++;
   const vixVal = p.vixMode === "prior"
@@ -1693,6 +1868,8 @@ const algoEvalState = (bars, vixDays, p) => {
     vix: Number.isFinite(vixVal) ? vixVal : null, vixOK, inWindow, signal, sl, tp,
   };
 };
+
+const algoEvalState = (bars, vixDays, p) => algoSignalAt(bars, vixDays, p, algoIndicators(bars, p), bars.length - 1);
 
 // Walk fresh bars through one open journal entry. Mutates the entry; returns true when it changed.
 const algoResolveEntry = (entry, bars) => {
@@ -1800,7 +1977,83 @@ const runAlgoLive = async (raw = {}, action = null, uid) => {
       if (saved !== "OK") throw new RedisError("Algo journal save was not confirmed");
     }
   }
-  return { state, journal, persisted: kvOn };
+  let scheduled = null;
+  if (kvOn) {
+    try {
+      const blob = await _kvGetJson(ALGO_CRON_KEY);
+      if (blob && typeof blob === "object") {
+        const recent = Array.isArray(blob.entries) ? blob.entries.slice(-8) : [];
+        scheduled = {
+          checkedAt: blob.checkedAt || null,
+          symbol: blob.symbol || ALGO_CRON_DEFAULTS.symbol,
+          interval: blob.interval || ALGO_CRON_DEFAULTS.interval,
+          added: blob.added ?? null,
+          open: recent.filter((entry) => entry.status === "open").length,
+          recent,
+        };
+      }
+    } catch (error) {
+      console.error("algo schedule read failed:", error?.message);
+    }
+  }
+  return { state, journal, persisted: kvOn, scheduled };
+};
+
+// Walk every completed bar since the last cron cursor (or the last 36 hours on a cold start)
+// and journal signals for the desk-default scalper. One run therefore catches bars that printed
+// while no browser was polling, instead of only the single newest bar.
+export const runAlgoCron = async () => {
+  if (!_kvUrl() || !_kvToken()) throw new RedisError("Algo monitor storage is not configured", { status: 503 });
+  const { symbol, interval, p } = algoParams(ALGO_CRON_DEFAULTS);
+  const [bars, vixDays] = await Promise.all([
+    btFetchBars(symbol, interval, ALGO_LIVE_RANGES[interval]),
+    btFetchVix("3mo"),
+  ]);
+  if (bars.length < Math.max(p.emaLen + 15, 40)) throw new Error(`Not enough ${interval} history for ${symbol}`);
+  if (!vixDays.length) throw new Error("VIX history unavailable");
+  const stored = await _kvGetJson(ALGO_CRON_KEY);
+  const entries = Array.isArray(stored?.entries) ? stored.entries : [];
+  const cursorTs = Number(stored?.cursorTs) || 0;
+  const floor = Math.floor(Date.now() / 1000) - 36 * 60 * 60;
+  const fromTs = cursorTs > 0 ? cursorTs : floor;
+  const ind = algoIndicators(bars, p);
+  let added = 0;
+  for (let i = 0; i < bars.length; i += 1) {
+    if (bars[i].t <= fromTs) continue;
+    const state = algoSignalAt(bars, vixDays, p, ind, i);
+    if (!state.signal) continue;
+    const id = `${symbol}|${interval}|${state.barTs}`;
+    if (entries.some((entry) => entry.id === id)) continue;
+    entries.push({
+      id, symbol, interval, side: state.signal,
+      signalTs: state.barTs, signalPx: state.price, sl: state.sl, tp: state.tp,
+      endHour: p.endHour, status: "open", source: "cron",
+      fillTs: null, fillPx: null, exitTs: null, exitPx: null, pnlPct: null,
+    });
+    added += 1;
+  }
+  for (const entry of entries) {
+    if (entry.status === "open") algoResolveEntry(entry, bars);
+  }
+  const trimmed = entries.slice(-ALGO_JOURNAL_MAX);
+  const record = {
+    checkedAt: new Date().toISOString(),
+    symbol,
+    interval,
+    cursorTs: bars[bars.length - 1].t,
+    added,
+    entries: trimmed,
+  };
+  const saved = await _kvCmd(["SET", ALGO_CRON_KEY, JSON.stringify(record)]);
+  if (saved !== "OK") throw new RedisError("Algo monitor save was not confirmed");
+  return {
+    checkedAt: record.checkedAt,
+    symbol,
+    interval,
+    added,
+    open: trimmed.filter((entry) => entry.status === "open").length,
+    cursorTs: record.cursorTs,
+  };
 };
 
 // --- Sector rotation (RRG-style) ------------------------------------------------------------
@@ -1840,7 +2093,7 @@ const rotationQuadrant = (ratio, momentum) =>
 let _rotationCache = null;
 const fetchSectorRotation = async () => {
   if (_rotationCache && Date.now() - _rotationCache.ts < 10 * 60 * 1000) return _rotationCache.data;
-
+  try {
   const symbols = ["SPY", ...ROTATION_SECTORS.map(([sym]) => sym)];
   const settled = await Promise.allSettled(symbols.map((sym) => fetchDailyCloses(sym)));
   const bySym = new Map();
@@ -1926,22 +2179,40 @@ const fetchSectorRotation = async () => {
     benchmark: "SPY",
     weeks: TAIL_WEEKS,
     asOf: new Date().toISOString(),
+    feedQuality: "live",
     sectors,
     counts: Object.fromEntries(Object.entries(byQuadrant).map(([key, list]) => [key, list.length])),
     read: read ? `${read}.` : "Sector rotation is still resolving.",
   };
+  await rememberFeed("rotation", data);
   _rotationCache = { ts: Date.now(), data };
   return data;
+  } catch (error) {
+    const cached = await recallFeed("rotation");
+    if (!cached?.value?.sectors?.length) throw error;
+    const stale = { ...cached.value, feedQuality: "stale", cachedAt: new Date(cached.savedAt).toISOString() };
+    console.error("rotation feed failed; serving last-good cache:", error?.message);
+    _rotationCache = { ts: Date.now(), data: stale };
+    return stale;
+  }
 };
 
 const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
   const requested = watchlist.length ? watchlist : SAMPLE_MARKET.tickers.map(({ symbol, name }) => ({ symbol, name }));
-  const fearGreedPromise = fetchFearGreed().catch(() => SAMPLE_FEAR_GREED);
-  let scan;
+  const fearGreedPromise = fetchFearGreed().catch(() => ({ ...SAMPLE_FEAR_GREED, feedQuality: "sample" }));
+  // A scanner miss must not replace the whole tape with the sample board. Keep going with Yahoo
+  // (and Finnhub) quotes; only the pieces that truly have no live or last-good read are sample.
+  let scan = new Map();
+  let scanFeed = "missing";
+  let scanAgeSec = 0;
   try {
-    scan = await fetchScan();
+    const got = await fetchScan();
+    scan = got.map;
+    scanFeed = got.feedQuality;
+    scanAgeSec = got.ageSec || 0;
   } catch {
-    return { ...SAMPLE_MARKET, fearGreed: await fearGreedPromise };
+    scan = new Map();
+    scanFeed = "missing";
   }
 
   // Refresh quotes plus the default DAILY strip. Weekly/hourly bars are warmed only when the client
@@ -1972,7 +2243,10 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
       let source = result ? result.source : null;
       if (!result) {
         const scanSymbol = SYMBOLS[item.symbol];
-        if (scanSymbol && scan.get(scanSymbol)) { result = scan.get(scanSymbol); source = "scanner"; }
+        if (scanSymbol && scan.get(scanSymbol)) {
+          result = scan.get(scanSymbol);
+          source = scanFeed === "stale" ? "scanner-cache" : "scanner";
+        }
       }
       if (!result) { result = await quote(item.symbol); source = result.source || "yahoo"; }
 
@@ -1985,7 +2259,8 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
       // Freshness: honor the provider-reported delay when present; otherwise base it on the ACTUAL
       // source used (a Finnhub-intended symbol that fell back to the scanner is delayed, not live).
       let delaySec;
-      if (Number.isFinite(result.delaySec)) delaySec = result.delaySec;
+      if (source === "scanner-cache") delaySec = Math.max(900, scanAgeSec);
+      else if (Number.isFinite(result.delaySec)) delaySec = result.delaySec;
       else if (source === "scanner") delaySec = REALTIME_CRYPTO.has(item.symbol) ? 0 : 900;
       else delaySec = 900;
       return {
@@ -2019,7 +2294,15 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
     const result = scan.get(symbol);
     return result ? [{ name, changePct: round(result.changePct) }] : [];
   });
-  if (!tickers.some((t) => t.price != null)) return SAMPLE_MARKET;
+  if (!tickers.some((t) => t.price != null)) {
+    return { ...SAMPLE_MARKET, fearGreed: await fearGreedPromise, quoteFeed: "sample", sectorFeed: "sample" };
+  }
+  const priced = tickers.filter((t) => t.price != null);
+  const quoteFeed = priced.every((t) => t.source === "scanner-cache" || t._stale)
+    ? "stale"
+    : priced.some((t) => t.source === "scanner-cache" || t._stale)
+      ? "partial"
+      : "live";
 
   const spx = tickers.find((item) => item.symbol === "SPX");
   const ndx = tickers.find((item) => item.symbol === "NDX");
@@ -2039,7 +2322,9 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
     summary: `The tape is ${toneLabel} ${vixLabel}; leadership is ${sectors[0]?.changePct >= 0 ? "selective rather than absent" : "under pressure across the board"}.`,
     tickers,
     sectors: sectors.length ? sectors : SAMPLE_MARKET.sectors,
-    sectorSource: sectors.length ? "TradingView scanner" : "sample",
+    sectorSource: !sectors.length ? "sample" : scanFeed === "stale" ? "TradingView scanner (cached)" : "TradingView scanner",
+    sectorFeed: !sectors.length ? "sample" : scanFeed === "stale" ? "stale" : "live",
+    quoteFeed,
     fearGreed,
   };
 };
@@ -2330,21 +2615,30 @@ const fetchNews = async () => {
       .map((item) => `${item.tickers?.length ? `${item.tickers.join("/")} — ` : ""}${item.note}`);
     const datedTimes = headlines.map((item) => Number(item.providerPublishTime)).filter((value) => Number.isFinite(value) && value > 0);
     const newestPublished = datedTimes.length ? Math.max(...datedTimes) : null;
-    return {
+    const newsData = {
       mood,
       sentimentScore,
       sourceCount: sourceItems.length,
       lastUpdated: new Date().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }) + " ET",
       providerAsOf: newestPublished ? new Date(newestPublished * 1000).toISOString() : null,
       newsQuality: recent.length ? "live" : "stale",
+      feedQuality: recent.length ? "live" : "stale",
       recentCount: recent.length,
       brief: `${headlines.length} filtered headlines across ${catalysts.length} catalyst buckets; ${highImpact} high-impact items currently lead the tape.`,
       watchlist,
       catalysts,
       headlines,
     };
-  } catch {
-    return SAMPLE_NEWS;
+    if (recent.length) await rememberFeed("news", newsData);
+    return newsData;
+  } catch (error) {
+    const cached = await recallFeed("news");
+    if (cached?.value?.headlines?.length) {
+      const cachedAt = new Date(cached.savedAt).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+      console.error("news feed failed; serving last-good cache:", error?.message);
+      return { ...cached.value, feedQuality: "stale", newsQuality: "stale", cachedAt: new Date(cached.savedAt).toISOString(), lastUpdated: `cached ${cachedAt} ET` };
+    }
+    return { ...SAMPLE_NEWS, feedQuality: "sample" };
   }
   })();
 
@@ -2790,26 +3084,56 @@ const buildPositioning = ({ flowScan, fearGreed, sectors = [] }) => {
 // positioning panels for the built-in sample tape. Use the same scanner → Yahoo hierarchy here.
 const POINTS_CORE = ["SPX", "NDX", "DJI", "SPY", "QQQ", "DIA", "ES", "NQ", "YM", "VIX"];
 const fetchPointsCore = async () => {
-  const scan = await fetchScan().catch(() => new Map());
+  let scan = new Map();
+  let scanFeed = "missing";
+  try {
+    const got = await fetchScan();
+    scan = got.map;
+    scanFeed = got.feedQuality;
+  } catch {
+    scan = new Map();
+  }
   const used = new Set();
+  const feeds = [];
   const entries = await Promise.all(POINTS_CORE.map(async (key) => {
     const scanned = scan.get(SYMBOLS[key]);
-    if (scanned && Number.isFinite(Number(scanned.price))) { used.add("TradingView index scan"); return [key, scanned]; }
+    if (scanned && Number.isFinite(Number(scanned.price))) {
+      const feed = scanFeed === "stale" ? "stale" : "live";
+      used.add(feed === "stale" ? "TradingView index scan (cached)" : "TradingView index scan");
+      feeds.push(feed);
+      return [key, { ...scanned, feedQuality: feed }];
+    }
     const fallback = await quote(key).catch(() => null);
-    if (fallback && Number.isFinite(Number(fallback.price))) { used.add("Yahoo Finance"); return [key, fallback]; }
+    if (fallback && Number.isFinite(Number(fallback.price))) {
+      used.add("Yahoo Finance");
+      feeds.push("live");
+      return [key, { ...fallback, feedQuality: "live" }];
+    }
     return [key, null];
   }));
-  return { scan, core: Object.fromEntries(entries), sources: [...used] };
+  return {
+    scan,
+    scanFeed,
+    core: Object.fromEntries(entries),
+    sources: [...used],
+    coreQuality: feeds.some((feed) => feed === "stale") ? "stale" : "live",
+  };
+};
+
+const componentQuality = (feedQuality, source) => {
+  if (feedQuality === "stale") return "stale";
+  if (feedQuality === "sample" || /sample/i.test(String(source || ""))) return "sample";
+  return "live";
 };
 
 const fetchPoints = async () => {
   const calendarPromise = fetchEconomicCalendar().catch(() => buildSampleCalendar());
   const flowPromise = fetchFlowScan().catch(() => null);
-  const fearGreedPromise = fetchFearGreed().catch(() => SAMPLE_FEAR_GREED);
+  const fearGreedPromise = fetchFearGreed().catch(() => ({ ...SAMPLE_FEAR_GREED, feedQuality: "sample" }));
   try {
     const termStructurePromise = fetchVixTermStructure();
     const realizedVolPromise = fetchRealizedVol();
-    const { scan, core, sources: coreSources } = await fetchPointsCore();
+    const { scan, scanFeed, core, sources: coreSources, coreQuality } = await fetchPointsCore();
     const { SPX: spx, NDX: ndx, DJI: dji, SPY: spy, QQQ: qqq, DIA: dia, ES: es, NQ: nq, YM: ym, VIX: vix } = core;
     if (!spx || !vix) throw new Error("Missing index data");
     const sectors = SECTORS.flatMap(([name, symbol]) => {
@@ -2820,11 +3144,14 @@ const fetchPoints = async () => {
     const fearGreed = await fearGreedPromise;
     const termStructure = await termStructurePromise;
     const realizedVol = await realizedVolPromise;
-    const flowScan = await flowPromise;
+    const flowGot = await flowPromise;
+    const flowScan = flowGot?.map || null;
     const internals = buildInternals({ spx, ndx, dji, vix, sectors, fearGreed, termStructure, realizedVol });
     const positioning = buildPositioning({ flowScan, fearGreed, sectors });
-    const fearQuality = /sample/i.test(String(fearGreed?.source || "")) ? "sample" : "live";
-    const calendarQuality = /sample/i.test(String(calendarData?.source || "")) ? "sample" : "live";
+    const fearQuality = componentQuality(fearGreed?.feedQuality, fearGreed?.source);
+    const calendarQuality = componentQuality(calendarData?.feedQuality, calendarData?.source);
+    const sectorQuality = !sectors.length ? "stale" : scanFeed === "stale" ? "stale" : sectors.length === SECTORS.length ? "live" : "stale";
+    const flowQuality = !flowScan ? "sample" : flowGot.feedQuality === "stale" ? "stale" : "live";
     const termQuality = Number.isFinite(Number(termStructure?.vix3m)) ? "live" : "stale";
     const realizedQuality = Number.isFinite(Number(realizedVol)) ? "live" : "stale";
     return {
@@ -2856,13 +3183,14 @@ const fetchPoints = async () => {
       calendarAsOf: calendarData.asOf,
       calendarRange: calendarData.range || null,
       nextStructural: calendarData.nextStructural || null,
+      structureCalendar: calendarData.structureCalendar || structureCalendarStatus(),
       positioning,
       _provenance: [
-        { name: coreSources.join(" + ") || "TradingView index scan", component: "core indexes", quality: "live" },
-        { name: "TradingView sector scan", component: "sector breadth", quality: sectors.length === SECTORS.length ? "live" : "stale" },
+        { name: coreSources.join(" + ") || "TradingView index scan", component: "core indexes", quality: coreQuality },
+        { name: scanFeed === "stale" ? "TradingView sector scan (cached)" : "TradingView sector scan", component: "sector breadth", quality: sectorQuality },
         { name: fearGreed?.source || "CNN Fear & Greed", component: "fear and greed", quality: fearQuality },
         { name: calendarData?.source || "economic calendar", component: "calendar", quality: calendarQuality },
-        { name: "TradingView ETF proxies", component: "positioning", quality: flowScan ? "live" : "sample" },
+        { name: flowQuality === "stale" ? "TradingView ETF proxies (cached)" : flowScan ? "TradingView ETF proxies" : "Overwatch sample", component: "positioning", quality: flowQuality },
         { name: "Yahoo Finance VIX term structure", component: "term structure", quality: termQuality },
         { name: "Yahoo Finance realized volatility", component: "realized volatility", quality: realizedQuality },
       ],
@@ -2870,7 +3198,8 @@ const fetchPoints = async () => {
   } catch {
     // Core indexes are unreadable from every source. Only those parts fall back to the sample
     // tape; the calendar, Fear & Greed and ETF flow feeds are independent and stay live.
-    const [calendarData, fearGreed, flowScan] = await Promise.all([calendarPromise, fearGreedPromise, flowPromise]);
+    const [calendarData, fearGreed, flowGot] = await Promise.all([calendarPromise, fearGreedPromise, flowPromise]);
+    const flowScan = flowGot?.map || null;
     const sample = (symbol) => SAMPLE_MARKET.tickers.find((item) => item.symbol === symbol);
     const spx = sample("SPX");
     const ndx = sample("NDX");
@@ -2878,8 +3207,9 @@ const fetchPoints = async () => {
     const vix = SAMPLE_MARKET.tickers.find((item) => item.symbol === "VIX") || SAMPLE_MARKET.tickers[6];
     const internals = buildInternals({ spx, ndx, dji, vix, sectors: SAMPLE_MARKET.sectors, fearGreed });
     const positioning = buildPositioning({ flowScan, fearGreed, sectors: [] });
-    const fearQuality = /sample/i.test(String(fearGreed?.source || "")) ? "sample" : "live";
-    const calendarQuality = /sample/i.test(String(calendarData?.source || "")) ? "sample" : "live";
+    const fearQuality = componentQuality(fearGreed?.feedQuality, fearGreed?.source);
+    const calendarQuality = componentQuality(calendarData?.feedQuality, calendarData?.source);
+    const flowQuality = !flowScan ? "sample" : flowGot?.feedQuality === "stale" ? "stale" : "live";
     return {
       spx: indexLevels(spx) || { spot: spx.price, pivot: 7342, supports: [7298, 7260, 7215], resistances: [7397, 7440, 7485] },
       ndx: indexLevels(ndx) || { spot: 26402, pivot: 26498, supports: [26280, 26150, 26020], resistances: [26812, 26990, 27160] },
@@ -2905,13 +3235,14 @@ const fetchPoints = async () => {
       calendarAsOf: calendarData.asOf || new Date().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }) + " ET",
       calendarRange: calendarData.range || null,
       nextStructural: calendarData.nextStructural || null,
+      structureCalendar: calendarData.structureCalendar || structureCalendarStatus(),
       positioning,
       _provenance: [
         { name: "Overwatch sample", component: "core indexes", quality: "sample" },
         { name: "Overwatch sample", component: "sector breadth", quality: "sample" },
         { name: fearGreed?.source || "CNN Fear & Greed", component: "fear and greed", quality: fearQuality },
         { name: calendarData?.source || "economic calendar", component: "calendar", quality: calendarQuality },
-        { name: flowScan ? "TradingView ETF proxies" : "Overwatch sample", component: "positioning", quality: flowScan ? "live" : "sample" },
+        { name: flowScan ? "TradingView ETF proxies" : "Overwatch sample", component: "positioning", quality: flowQuality },
       ],
     };
   }
@@ -3856,32 +4187,39 @@ export const qualityMeta = (operation, data, overrides = {}) => {
 
   if (operation === "market") {
     const tickers = Array.isArray(data?.tickers) ? data.tickers : [];
-    const sample = /sample/i.test(String(data?.asOf || "")) || /sample/i.test(String(data?.summary || ""));
+    const sample = data?.quoteFeed === "sample" || /sample/i.test(String(data?.asOf || "")) || /sample/i.test(String(data?.summary || ""));
     const missing = tickers.filter((item) => item?._stale || !Number.isFinite(Number(item?.price)));
     const sourceMap = new Map();
     for (const item of tickers) {
       const name = item?.source || (sample ? "sample" : "unavailable");
-      const source = sourceMap.get(name) || { name, count: 0, quality: sample ? "sample" : "live", staleAgeSec: 0 };
+      const source = sourceMap.get(name) || { name, count: 0, quality: sample || name === "sample" ? "sample" : name === "scanner-cache" ? "stale" : "live", staleAgeSec: 0 };
       source.count += 1;
       const age = Number(item?.delaySec);
-      if (!sample && (item?._stale || !Number.isFinite(Number(item?.price)))) source.quality = "stale";
-      else if (!sample && Number.isFinite(age) && age >= 60) source.quality = "stale";
+      if (!sample && (item?._stale || !Number.isFinite(Number(item?.price)) || name === "scanner-cache")) source.quality = "stale";
+      else if (!sample && name !== "finnhub" && Number.isFinite(age) && age >= 60) source.quality = "stale";
       source.staleAgeSec = Math.max(source.staleAgeSec, Number.isFinite(age) ? age : 0);
       sourceMap.set(name, source);
     }
     sources = [...sourceMap.values()];
-    const sectorsSample = /sample/i.test(String(data?.sectorSource || ""));
-    const fearSample = /sample/i.test(String(data?.fearGreed?.source || ""));
-    if (data?.sectorSource) sources.push({ name: data.sectorSource, component: "sectors", quality: sectorsSample ? "sample" : "live" });
-    if (data?.fearGreed) sources.push({ name: data.fearGreed.source || "CNN Fear & Greed", component: "sentiment", quality: fearSample ? "sample" : "live" });
+    const sectorsSample = data?.sectorFeed === "sample" || /sample/i.test(String(data?.sectorSource || ""));
+    const sectorsStale = data?.sectorFeed === "stale";
+    const fearSample = data?.fearGreed?.feedQuality === "sample" || /sample/i.test(String(data?.fearGreed?.source || ""));
+    const fearStale = data?.fearGreed?.feedQuality === "stale";
+    if (data?.sectorSource) sources.push({ name: data.sectorSource, component: "sectors", quality: sectorsSample ? "sample" : sectorsStale ? "stale" : "live" });
+    if (data?.fearGreed) sources.push({ name: data.fearGreed.source || "CNN Fear & Greed", component: "sentiment", quality: fearSample ? "sample" : fearStale ? "stale" : "live" });
     const hasStale = sources.some((source) => source.quality === "stale");
     const available = tickers.length - missing.length;
-    quality = sample ? "sample" : !tickers.length || available <= 0 ? "stale" : missing.length || sectorsSample || fearSample || hasStale ? "partial" : "live";
+    quality = sample ? "sample"
+      : data?.quoteFeed === "stale" || !tickers.length || available <= 0 ? "stale"
+        : missing.length || sectorsSample || sectorsStale || fearSample || fearStale || hasStale ? "partial"
+          : "live";
     errors = missing.slice(0, 20).map((item) => `${item?.symbol || "symbol"} quote unavailable`);
+    if (data?.quoteFeed === "stale") errors.push("Quotes are a last-good cache, not a live scan");
+    if (fearStale) errors.push("Fear & Greed is a last-good cache");
   } else if (operation === "news") {
     const headlines = Array.isArray(data?.headlines) ? data.headlines : [];
-    const sample = /sample/i.test(String(data?.lastUpdated || "")) || headlines.some((item) => /overwatch sample/i.test(String(item?.source || "")));
-    const declared = data?.newsQuality === "stale" ? "stale" : "live";
+    const sample = data?.feedQuality === "sample" || /sample/i.test(String(data?.lastUpdated || "")) || headlines.some((item) => /overwatch sample/i.test(String(item?.source || "")));
+    const declared = data?.feedQuality === "stale" || data?.newsQuality === "stale" ? "stale" : "live";
     quality = sample ? "sample" : headlines.length && declared === "live" ? "live" : "stale";
     const providerMs = Date.parse(data?.providerAsOf || "");
     asOf = Number.isFinite(providerMs)
@@ -3890,7 +4228,7 @@ export const qualityMeta = (operation, data, overrides = {}) => {
     const counts = new Map();
     for (const item of headlines) counts.set(item?.source || "Market wire", (counts.get(item?.source || "Market wire") || 0) + 1);
     sources = [...counts.entries()].slice(0, 20).map(([name, count]) => ({ name, count, quality }));
-    if (quality === "stale") errors.push("No dated market headlines were published in the last 24 hours");
+    if (quality === "stale") errors.push(data?.cachedAt ? `Serving last-good headlines saved ${data.cachedAt}` : "No dated market headlines were published in the last 24 hours");
   } else if (operation === "points") {
     const hasCore = data?.spx && data?.vix;
     sources = Array.isArray(data?._provenance)
@@ -3912,9 +4250,13 @@ export const qualityMeta = (operation, data, overrides = {}) => {
   } else if (operation === "history") {
     quality = Array.isArray(data?.candles) && data.candles.length ? "live" : "stale";
     sources = [{ name: "Yahoo Finance chart", quality }];
-  } else if (["stocklevels", "rotation", "backtest", "algolive"].includes(operation)) {
+  } else if (operation === "rotation") {
+    quality = data?.feedQuality === "sample" ? "sample" : data?.feedQuality === "stale" ? "stale" : data?.sectors?.length ? "live" : "stale";
+    sources = [{ name: quality === "stale" ? "Yahoo Finance chart (cached)" : "Yahoo Finance chart", quality }];
+    if (data?.cachedAt) errors.push(`Serving last-good rotation saved ${data.cachedAt}`);
+  } else if (["stocklevels", "backtest", "algolive"].includes(operation)) {
     quality = data ? "live" : "stale";
-    sources = [{ name: operation === "rotation" ? "Yahoo Finance chart" : "market providers", quality }];
+    sources = [{ name: "market providers", quality }];
   }
   return { quality, fetchedAt, ...(asOf ? { asOf } : {}), ...(sources.length ? { sources } : {}), ...(errors.length ? { errors } : {}), ...overrides };
 };
@@ -3943,9 +4285,48 @@ export const thesisQualityIssues = ({ market, news, points } = {}) => [
 // research op, whose agentic web-search rounds regularly outlive a 60s window; killing the function
 // mid-run surfaced to the browser as "failed to fetch" while the Anthropic tokens were still billed.
 // Every other op keeps its own (much tighter) internal timeout, so they are unaffected.
+export const __resetFeedCaches = ({ memory = true } = {}) => {
+  scanCache = undefined;
+  newsCache = undefined;
+  calendarCache = undefined;
+  flowCache = undefined;
+  fearGreedCache = undefined;
+  if (memory) FEED_MEMORY.clear();
+  _rotationCache = null;
+};
+
 export const maxDuration = 300;
 
+const requestOp = (req) => {
+  const fromQuery = req.query?.op;
+  if (typeof fromQuery === "string" && fromQuery) return fromQuery;
+  try {
+    return new URL(req.url || "/", "http://local").searchParams.get("op") || "";
+  } catch {
+    return "";
+  }
+};
+
 export default async function handler(req, res) {
+  // Vercel cron sends GET. Kept on this function so the project stays inside the Hobby 12-function cap.
+  if (req.method === "GET" && requestOp(req) === "algocron") {
+    const secret = process.env.CRON_SECRET || "";
+    const header = String(req.headers?.authorization || "");
+    if (!secret || header !== `Bearer ${secret}`) {
+      return json(res, 401, { error: "Cron secret required", code: "unauthorized" });
+    }
+    try {
+      const data = await runAlgoCron();
+      return json(res, 200, { data });
+    } catch (error) {
+      const status = error instanceof RedisError ? error.status : 500;
+      if (status >= 500) console.error("Algo cron failed:", error?.name, error?.message);
+      return json(res, status, {
+        error: error instanceof Error ? error.message : "Algo cron failed",
+        ...(error?.code ? { code: error.code } : {}),
+      });
+    }
+  }
   if (req.method !== "POST") {
     return json(res, 405, { error: "Method not allowed" });
   }

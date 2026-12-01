@@ -420,7 +420,15 @@ html,body{background:#0B0F14;color-scheme:dark}
    pushing everything toward the bottom of the collapsed row. */
 .card-collapsed{padding-top:0;padding-bottom:0}
 .card-collapsed .card-head-toggle{margin-top:0;margin-bottom:0}
+.fresh-row{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.feed-badge{display:inline-flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;letter-spacing:.08em;line-height:1;border:1px solid var(--line);border-radius:999px;padding:3px 7px;color:var(--muted);white-space:nowrap}
+.feed-badge .feed-dot{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 2px color-mix(in srgb, currentColor 18%, transparent)}
+.feed-badge.feed-live{color:var(--bull);border-color:color-mix(in srgb, var(--bull) 50%, transparent)}
+.feed-badge.feed-sample{color:var(--bear);border-color:color-mix(in srgb, var(--bear) 60%, transparent);background:color-mix(in srgb, var(--bear) 12%, transparent)}
+.feed-badge.feed-stale{color:#D4A048;border-color:rgba(212,160,72,.6);background:rgba(212,160,72,.12)}
+.feed-badge.feed-partial{color:var(--brass);border-color:color-mix(in srgb, var(--brass) 55%, transparent);background:color-mix(in srgb, var(--brass) 10%, transparent)}
 .freshness{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--faint);letter-spacing:.05em}
+@media(max-width:760px){.freshness{display:none}}
 .freshness.aging{color:var(--brass)}
 .freshness.stale{color:var(--bear)}
 .freshness.partial{color:var(--brass)}
@@ -956,7 +964,7 @@ select.bd-in.lm-select{flex:none;width:auto;min-width:56px;padding:3px 19px 3px 
 .academy-progress{height:5px;border-radius:5px;background:var(--line2);overflow:hidden}
 .academy-progress span{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#3B82F6,#6BA6FF)}
 @keyframes tvShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
-@media(max-width:1100px){.calendar-grid{grid-template-columns:1fr}.cal-left-col{grid-column:auto}.calendar-summary{min-width:0;width:100%}}
+@media(max-width:1100px){.calendar-grid{grid-template-columns:1fr}.cal-left-col{grid-column:auto}.calendar-heroes{grid-template-columns:1fr}.calendar-summary{min-width:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}}
 .flow-summary{border:1px solid var(--line);border-radius:9px;padding:11px 13px;background:linear-gradient(135deg,rgba(59,130,246,.06),rgba(56,189,248,.035)),var(--panel2);font-size:12.5px;line-height:1.6;color:var(--text)}
 .flow-row{display:grid;grid-template-columns:54px 1fr auto;gap:9px;align-items:start;padding:9px 0;border-bottom:1px dashed var(--line)}
 .flow-row:last-child{border-bottom:none}

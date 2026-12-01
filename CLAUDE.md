@@ -46,9 +46,20 @@ signed-in Clerk session and are rate-limited.
 | `thesis` | fetch | Daily bias call |
 | `newsletter` | fetch | Morning note (includes trade plan) |
 | `backtest` | fetch | Strategy Lab: replay the VIX Range scalper over Yahoo intraday bars |
-| `algolive` | fetch/write | Strategy Lab: evaluate live setup on the latest bar + Redis forward-test journal |
-| `getarchive` | fetch | Load archive from Upstash Redis |
-| `savearchive` | write | Persist archive to Upstash Redis |
+| `algolive` | fetch/write | Strategy Lab: evaluate live setup on the latest bar + per-user Redis journal |
+| `rotation` | fetch | Weekly sector rotation vs SPY |
+| `stocklevels` | fetch | Levels for one symbol |
+| `history` | fetch | OHLC history for one symbol |
+| `research` | fetch | Signed-in research brief |
+| `saveshared` | write | Signed-in shared thesis link |
+| `getarchive` | — | Retired. Returns **410**. Use `/api/user/archive` |
+| `savearchive` | — | Retired. Returns **410**. Use `/api/user/archive` |
+
+`recap` and `newsletter` are not desk operations. The morning note is produced by the archive ingest path.
+
+`GET /api/desk?op=algocron` is the scheduled VIX Range check (Vercel Cron, same function — not a new serverless file). It journals the default SPY · 1h scalper even when no browser is polling. Set `CRON_SECRET`; Vercel sends it as `Authorization: Bearer …`. On the Hobby plan each cron expression runs at most once per day, any time inside that hour, so the schedule is several weekday checks rather than every bar.
+
+Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `stale`, or `sample`. Unofficial feeds (TradingView scanner, TradingView economic calendar, CNN Fear & Greed) retry, then serve a last-good Redis copy stamped with `cachedAt`. The sample tape is only used when there is no last-good copy, and the UI badge names that state.
 
 ### Environment Variables (Vercel)
 
@@ -74,6 +85,12 @@ signed-in Clerk session and are rate-limited.
 | `ELEVENLABS_VOICE_ID` | Shared fallback voice for any lead without their own |
 | `ELEVENLABS_MODEL` | ElevenLabs model (default `eleven_v4_turbo`) |
 | `DEEPGRAM_API_KEY` | Hands-free listening (optional — push-to-talk browser recognition without it) |
+| `FINNHUB_API_KEY` | Real-time US equity/ETF quotes (optional — delayed scanner/Yahoo without it) |
+| `CRON_SECRET` | Bearer token Vercel sends to `GET /api/desk?op=algocron` |
+| `CLERK_SECRET_KEY` | Verify signed-in sessions on protected ops |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key for the Vite client |
+
+Names and which ones are optional are listed in `.env.example`. Do not commit values.
 
 ## Vercel Deployment
 
