@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import deskHandler, { __resetFeedCaches, structureCalendarStatus } from "../api/desk.js";
+import deskHandler, { __resetFeedCaches, FEED_MAX_AGE_MS, structureCalendarStatus } from "../api/desk.js";
 import { jsonBody, request, response } from "./helpers/http.js";
 
 const yahooChart = () => ({
@@ -95,6 +95,11 @@ describe("unofficial feed fallbacks", () => {
     expect(second.quoteFeed).toBe("stale");
     expect(second._meta.quality).toBe("stale");
     expect(second.summary).not.toMatch(/sample tape/i);
+  });
+
+  it("keeps a last-good feed for hours, not a minute", () => {
+    expect(FEED_MAX_AGE_MS).toBe(18 * 60 * 60 * 1000);
+    expect(FEED_MAX_AGE_MS).toBeGreaterThan(5 * 60 * 1000);
   });
 
   it("flags the structural calendar once it has no future events", () => {

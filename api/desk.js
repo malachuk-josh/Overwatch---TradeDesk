@@ -354,7 +354,9 @@ const fetchJson = async (url) => {
 // is only used when there is no last-good copy, and it stays labeled sample.
 const FEED_MEMORY = new Map();
 const FEED_TTL_SEC = 36 * 60 * 60;
-const FEED_MAX_AGE_MS = 18 * 60 * 60;
+// Compared with Date.now() deltas, so this is milliseconds. 18 * 60 * 60 without the 1000
+// expired a last-good copy after about a minute.
+export const FEED_MAX_AGE_MS = 18 * 60 * 60 * 1000;
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const withRetry = async (fn, attempts = 3) => {

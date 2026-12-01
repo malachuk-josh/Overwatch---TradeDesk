@@ -1347,6 +1347,19 @@ const sourceQuality = (data, component) => {
   return sources.find((source) => source?.component === component)?.quality || null;
 };
 
+// A panel that mixes several feeds must not wear the best one's badge. Live index quotes
+// with a stale sector scan are partial, not live.
+const panelQuality = (data, components) => {
+  if (!data) return "stale";
+  const qualities = components.map((component) => sourceQuality(data, component) || "stale");
+  if (qualities.every((quality) => quality === "live")) return "live";
+  if (qualities.every((quality) => quality === "sample")) return "sample";
+  if (qualities.every((quality) => quality === "stale")) return "stale";
+  return "partial";
+};
+
+const INTERNALS_FEEDS = ["core indexes", "sector breadth", "term structure", "realized volatility"];
+
 const Freshness = ({ at, quality }) => {
   if (!at && !quality) return null;
   const ageMin = at?.ts ? Math.floor((Date.now() - at.ts) / 60000) : 0;
@@ -4146,7 +4159,7 @@ const DataPointSection = ({ points, onRefresh }) => {
           sub="Breadth, trend state, volatility structure"
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Freshness at={at} quality={sourceQuality(data, "core indexes") || "live"} />
+              <Freshness at={at} quality={panelQuality(data, INTERNALS_FEEDS)} />
               <InfoTip text="Condenses trend + volatility into one regime read. The Trend/Breadth/Vol scores (-100 to +100) are the desk's own internal math, not a market data point. Breadth participation is how many of the 11 sectors are green — if it's low while the index rallies, that's a divergence: the move lacks real participation. Trend state reads index direction, breadth and VIX pressure together, not price alone. Vol structure watches VIX level plus term structure (contango = calm, backwardation = stress) to size how much patience a level deserves. Leadership/Pressure show the 3 strongest/weakest sectors — where the move is actually coming from. The Desk translation line at the bottom is the plain-English verdict on price vs. participation." />
             </span>
           }
