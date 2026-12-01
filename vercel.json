@@ -35,5 +35,11 @@
         }
       ]
     }
+  ],
+  "crons": [
+    { "path": "/api/desk?op=algocron", "schedule": "0 15 * * 1-5" },
+    { "path": "/api/desk?op=algocron", "schedule": "0 17 * * 1-5" },
+    { "path": "/api/desk?op=algocron", "schedule": "0 19 * * 1-5" },
+    { "path": "/api/desk?op=algocron", "schedule": "0 21 * * 1-5" }
   ]
 }

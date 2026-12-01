@@ -127,7 +127,9 @@ const DEFAULT_WATCHLIST = [
   { symbol: "WULF", name: "TeraWulf", off: true, cat: "AI Infra" },
   { symbol: "VRT", name: "Vertiv Holdings", off: true, cat: "AI Infra" },
   { symbol: "GEV", name: "GE Vernova", off: true, cat: "AI Infra" },
-  { symbol: "SPCX", name: "SpaceX", off: true, cat: "AI Infra" },
+  // SPCX is SpaceX Class A common stock on Nasdaq (listed June 12, 2026). The ticker was reused;
+  // quotes before that date are a different security. This is the listed share, not a private mark.
+  { symbol: "SPCX", name: "SpaceX Class A", off: true, cat: "AI Infra" },
   // Healthcare infrastructure basket — hospitals, distributors, diagnostics, devices, health REITs
   // and health-tech. Live-quoted, shipped hidden by default under the "Healthcare" subcategory.
   { symbol: "UNH", name: "UnitedHealth Group", off: true, cat: "Healthcare" },
@@ -1329,18 +1331,39 @@ const Card = ({ icon: Ic, title, sub, tools, children, className = "", style, on
   );
 };
 
-const Freshness = ({ at }) => {
-  if (!at) return null;
-  const ageMin = Math.floor((Date.now() - at.ts) / 60000);
-  const quality = at.quality || "live";
-  const tier = quality === "sample" || quality === "partial" || quality === "stale"
-    ? quality
-    : ageMin >= 30 ? "stale" : ageMin >= 10 ? "aging" : "";
-  const qualityLabel = quality === "live" ? "" : `${quality.toUpperCase()} · `;
-  const detail = (at.errors || []).filter(Boolean).join(" · ");
+const FeedBadge = ({ quality = "live", detail = "" }) => {
+  const q = ["live", "sample", "stale", "partial"].includes(quality) ? quality : "live";
+  const label = q === "live" ? "LIVE" : q === "sample" ? "SAMPLE" : q === "stale" ? "STALE" : "PARTIAL";
   return (
-    <span className={`freshness ${tier}`} title={`${qualityLabel || "Live · "}last synced ${ageMin}m ago${detail ? ` · ${detail}` : ""}`}>
-      {qualityLabel}{at.label}{ageMin >= 2 ? ` · ${ageMin}m ago` : ""}
+    <span className={`feed-badge feed-${q}`} title={detail || `${label} feed`}>
+      <i className="feed-dot" aria-hidden="true" />
+      {label}
+    </span>
+  );
+};
+
+const sourceQuality = (data, component) => {
+  const sources = data?._meta?.sources || data?._provenance || [];
+  return sources.find((source) => source?.component === component)?.quality || null;
+};
+
+const Freshness = ({ at, quality }) => {
+  if (!at && !quality) return null;
+  const ageMin = at?.ts ? Math.floor((Date.now() - at.ts) / 60000) : 0;
+  const declared = quality || at?.quality || "live";
+  const shown = declared === "live" && ageMin >= 30 ? "stale" : declared;
+  const detail = [
+    (at?.errors || []).filter(Boolean).join(" · "),
+    at?.label ? `last synced ${at.label}${ageMin >= 2 ? `, ${ageMin}m ago` : ""}` : "",
+  ].filter(Boolean).join(" · ");
+  return (
+    <span className="fresh-row">
+      <FeedBadge quality={shown} detail={detail} />
+      {at?.label && (
+        <span className={`freshness ${shown === "live" ? "" : shown}`}>
+          {at.label}{ageMin >= 2 ? ` · ${ageMin}m ago` : ""}
+        </span>
+      )}
     </span>
   );
 };
@@ -2636,6 +2659,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
   }), [setHiddenGroups]);
   const [levelsOpen, setLevelsOpen] = usePersistentState("overwatch:sec:levels", true);    // Level maps — open by default (core read)
   const [sessionReadOpen, setSessionReadOpen] = usePersistentState("overwatch:sec:sessionread", true); // Session read — open by default
+  const [rotationQuality, setRotationQuality] = useState(null);
 
   // Hidden watchlist symbols (e.g. the Mag 7, off by default) plus any Thesis-Lab-only single stock
   // are fetched for pricing but kept off the Pulse grid until toggled on in Settings. Memoized so the
@@ -2789,7 +2813,8 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           </button>
           {tickersOpen && <span className="collapsible-header-actions" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
             {tickersOpen && (
-              <span className="snap-asof" style={{ display: "flex", alignItems: "center" }}>
+              <span className="snap-asof" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Freshness at={at} />
                 <SnapFreshness tickers={displayTickers} />
               </span>
             )}
@@ -2920,6 +2945,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           <Crosshair size={14} className="ic" />
           <span>Level maps</span>
           <small style={{ marginLeft: 6, fontWeight: 400, opacity: 0.6 }}>pivots · S/R · OHLC</small>
+          <FeedBadge quality={points ? (sourceQuality(points, "core indexes") || "live") : "stale"} detail={points ? "Index levels behind these maps" : "Points feed has not loaded"} />
           <span style={{ marginLeft: "auto" }}>
             {levelsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </span>
@@ -2943,7 +2969,10 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           title="Wire sentiment"
           sub="Net tone across pulled headlines"
           tools={
-            <InfoTip text="The net tone of the headlines the desk pulled this session. Each headline is classified bullish / neutral / bearish for US equity risk by the news synthesis, and the donut shows the mix; the net read is the bullish-minus-bearish count. It's a quick gauge of whether the news flow is leaning risk-on or risk-off: a strongly one-sided wire tends to precede or confirm a directional tape, while a balanced/mixed wire argues for range-trading until a fresh catalyst breaks it." />
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <FeedBadge quality={news?._meta?.quality || (news ? "live" : "stale")} detail={(news?._meta?.errors || []).join(" · ") || (news ? "Headline wire" : "News feed has not loaded")} />
+              <InfoTip text="The net tone of the headlines the desk pulled this session. Each headline is classified bullish / neutral / bearish for US equity risk by the news synthesis, and the donut shows the mix; the net read is the bullish-minus-bearish count. It's a quick gauge of whether the news flow is leaning risk-on or risk-off: a strongly one-sided wire tends to precede or confirm a directional tape, while a balanced/mixed wire argues for range-trading until a fresh catalyst breaks it." />
+            </span>
           }
         >
           <SentimentDonut headlines={news?.headlines || []} />
@@ -2958,7 +2987,10 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           title="Volatility regime"
           sub="VIX zone + structure"
           tools={
-            <InfoTip text="The VIX is the options market's expected 30-day volatility for the S&P 500 — the 'fear gauge,' priced off SPX option premiums. The solid needle bins it into zones: Calm (<16), Normal (16–21), Elevated (21–27), Stress (27+). Low VIX = complacent, trend-friendly tape where dips get bought; high or rising VIX = stress, wider ranges and faster reversals, so levels deserve less patience. VIX EQ (the dashed needle) is the desk's fair-value estimate for the VIX, built from 20-day realized volatility plus a term-structure and regime adjustment — it answers 'where should the VIX be trading given how the market is actually moving?' The gap between them is the volatility risk premium: VIX above EQ (rich) means options are over-pricing near-term risk, a tailwind for premium sellers and a contrarian tell that fear may be overdone; VIX below EQ (cheap) means the market is under-pricing risk, so hedges are on sale and complacency is a warning. Term structure matters too — backwardation (the front month priced above later months, ratio > 1.05) flags acute near-term fear, while contango (ratio < 0.95) is the calm default." />
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <FeedBadge quality={points ? (sourceQuality(points, "term structure") || sourceQuality(points, "core indexes") || "live") : "stale"} detail={points ? "VIX term structure and realized vol" : "Points feed has not loaded"} />
+              <InfoTip text="The VIX is the options market's expected 30-day volatility for the S&P 500 — the 'fear gauge,' priced off SPX option premiums. The solid needle bins it into zones: Calm (<16), Normal (16–21), Elevated (21–27), Stress (27+). Low VIX = complacent, trend-friendly tape where dips get bought; high or rising VIX = stress, wider ranges and faster reversals, so levels deserve less patience. VIX EQ (the dashed needle) is the desk's fair-value estimate for the VIX, built from 20-day realized volatility plus a term-structure and regime adjustment — it answers 'where should the VIX be trading given how the market is actually moving?' The gap between them is the volatility risk premium: VIX above EQ (rich) means options are over-pricing near-term risk, a tailwind for premium sellers and a contrarian tell that fear may be overdone; VIX below EQ (cheap) means the market is under-pricing risk, so hedges are on sale and complacency is a warning. Term structure matters too — backwardation (the front month priced above later months, ratio > 1.05) flags acute near-term fear, while contango (ratio < 0.95) is the calm default." />
+            </span>
           }
         >
           <VixGauge value={vix?.price ?? null} structure={vixHint} vixData={points?.vix} />
@@ -2968,7 +3000,13 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           title="Fear & Greed Index"
           sub="CNN market sentiment"
           tools={
-            <InfoTip text="CNN's Fear & Greed Index — one 0–100 score blended from seven inputs: market momentum (S&P vs its 125-day average), stock-price strength (52-week highs vs lows), breadth (advancing vs declining volume), the put/call ratio, market volatility (VIX), safe-haven demand (stocks vs bonds returns), and junk-bond demand (credit spreads). 0 = extreme fear, 100 = extreme greed. It's best read as a contrarian gauge: extreme fear often marks capitulation lows (a bounce setup), extreme greed marks crowded, complacent tops (fade-prone), and the middle is neutral." />
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <FeedBadge
+                quality={data?.fearGreed?.feedQuality === "stale" ? "stale" : /sample/i.test(String(data?.fearGreed?.source || "")) || data?.fearGreed?.feedQuality === "sample" ? "sample" : (sourceQuality(data, "sentiment") || "live")}
+                detail={data?.fearGreed?.cachedAt ? `Last good CNN read ${data.fearGreed.cachedAt}` : (data?.fearGreed?.source || "CNN Fear & Greed")}
+              />
+              <InfoTip text="CNN's Fear & Greed Index — one 0–100 score blended from seven inputs: market momentum (S&P vs its 125-day average), stock-price strength (52-week highs vs lows), breadth (advancing vs declining volume), the put/call ratio, market volatility (VIX), safe-haven demand (stocks vs bonds returns), and junk-bond demand (credit spreads). 0 = extreme fear, 100 = extreme greed. It's best read as a contrarian gauge: extreme fear often marks capitulation lows (a bounce setup), extreme greed marks crowded, complacent tops (fade-prone), and the middle is neutral." />
+            </span>
           }
         >
           <FearGreedGauge data={data?.fearGreed} />
@@ -2979,7 +3017,10 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         title="Market breadth"
         sub="Participation & live SPDR sector performance"
         tools={
-          <InfoTip text="How broadly the tape is participating, measured across the 11 S&P sector ETFs. The headline count is how many sectors are green right now (plus their average move); the meter is the % of sectors positive. A rally with most sectors green is broad and healthier — a move carried by only one or two sectors is narrow and more fade-prone. The bars below break out each sector's change so you can see who's leading and who's dragging." />
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <FeedBadge quality={points ? (sourceQuality(points, "sector breadth") || (/sample/i.test(String(data?.sectorSource || "")) ? "sample" : "live")) : (/sample/i.test(String(data?.sectorSource || "")) ? "sample" : "stale")} detail={data?.sectorSource || "Sector breadth"} />
+            <InfoTip text="How broadly the tape is participating, measured across the 11 S&P sector ETFs. The headline count is how many sectors are green right now (plus their average move); the meter is the % of sectors positive. A rally with most sectors green is broad and healthier — a move carried by only one or two sectors is narrow and more fade-prone. The bars below break out each sector's change so you can see who's leading and who's dragging." />
+          </span>
         }
       >
         <MarketBreadth data={points} tickers={data?.tickers || []} />
@@ -2989,10 +3030,13 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         title="Sector rotation"
         sub="Where money is rotating — weekly relative strength vs SPY (RRG)"
         tools={
-          <InfoTip text="A Relative Rotation Graph (RRG): each sector plotted vs the S&P two ways — horizontal is relative strength (out- vs under-performing SPY), vertical is momentum (is that relative strength rising or falling). The center is SPY itself. Sectors typically rotate clockwise through four quadrants: Improving (turning up) → Leading (strong & accelerating) → Weakening (strong but slowing) → Lagging (weak & falling). Each trail is the recent weekly path, so you can see which sectors money is rotating into vs out of." />
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <FeedBadge quality={rotationQuality || "stale"} detail={rotationQuality ? "Yahoo weekly relative strength vs SPY" : "Rotation feed has not loaded"} />
+            <InfoTip text="A Relative Rotation Graph (RRG): each sector plotted vs the S&P two ways — horizontal is relative strength (out- vs under-performing SPY), vertical is momentum (is that relative strength rising or falling). The center is SPY itself. Sectors typically rotate clockwise through four quadrants: Improving (turning up) → Leading (strong & accelerating) → Weakening (strong but slowing) → Lagging (weak & falling). Each trail is the recent weekly path, so you can see which sectors money is rotating into vs out of." />
+          </span>
         }
       >
-        <SectorRotation />
+        <SectorRotation onQuality={setRotationQuality} />
       </Card>
       <DataPointSection points={pointsState} onRefresh={onRefresh} />
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
@@ -3395,8 +3439,14 @@ const CalendarTab = ({ points, onRefresh, inSplit = false, lightMode = false }) 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, alignItems: "center" }}>
-        <Freshness at={at} />
+        <Freshness at={at} quality={sourceQuality(data, "calendar") || at?.quality || "live"} />
       </div>
+      {data?.structureCalendar?.stale && (
+        <div className="guard g-amber" role="status">
+          <b><AlertTriangle size={12} /> Calendar table is stale</b>
+          {data.structureCalendar.message}
+        </div>
+      )}
 
       <div className="calendar-heroes">
       {nextStruct && (
@@ -3742,7 +3792,7 @@ const RotationGraph = ({ sectors, focus, onFocus }) => {
 };
 
 let _rotationClientCache = null;
-const SectorRotation = () => {
+const SectorRotation = ({ onQuality }) => {
   const [state, setState] = useState({ status: "loading", data: null });
   const [focus, setFocus] = useState(null);
   const [hidden, setHidden] = useState(() => new Set());
@@ -3758,6 +3808,7 @@ const SectorRotation = () => {
     let dead = false;
     if (_rotationClientCache && Date.now() - _rotationClientCache.ts < 10 * 60 * 1000) {
       setState({ status: "ready", data: _rotationClientCache.data });
+      onQuality?.(_rotationClientCache.data?._meta?.quality || "live");
       return () => { dead = true; };
     }
     setState({ status: "loading", data: null });
@@ -3766,10 +3817,11 @@ const SectorRotation = () => {
         if (dead) return;
         _rotationClientCache = { ts: Date.now(), data };
         setState({ status: "ready", data });
+        onQuality?.(data?._meta?.quality || "live");
       })
-      .catch(() => { if (!dead) setState({ status: "error", data: null }); });
+      .catch(() => { if (!dead) { setState({ status: "error", data: null }); onQuality?.("stale"); } });
     return () => { dead = true; };
-  }, [nonce]);
+  }, [nonce, onQuality]);
 
   if (state.status === "loading") return <LoadingBlock lines={4} msg="Charting weekly sector rotation vs SPY…" />;
   if (state.status === "error" || !state.data?.sectors?.length)
@@ -4087,16 +4139,16 @@ const DataPointSection = ({ points, onRefresh }) => {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, alignItems: "center" }}>
-        <Freshness at={at} />
-      </div>
       <div className="grid g-2">
         <Card
           icon={Activity}
           title="Internals regime"
           sub="Breadth, trend state, volatility structure"
           tools={
-            <InfoTip text="Condenses trend + volatility into one regime read. The Trend/Breadth/Vol scores (-100 to +100) are the desk's own internal math, not a market data point. Breadth participation is how many of the 11 sectors are green — if it's low while the index rallies, that's a divergence: the move lacks real participation. Trend state reads index direction, breadth and VIX pressure together, not price alone. Vol structure watches VIX level plus term structure (contango = calm, backwardation = stress) to size how much patience a level deserves. Leadership/Pressure show the 3 strongest/weakest sectors — where the move is actually coming from. The Desk translation line at the bottom is the plain-English verdict on price vs. participation." />
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Freshness at={at} quality={sourceQuality(data, "core indexes") || "live"} />
+              <InfoTip text="Condenses trend + volatility into one regime read. The Trend/Breadth/Vol scores (-100 to +100) are the desk's own internal math, not a market data point. Breadth participation is how many of the 11 sectors are green — if it's low while the index rallies, that's a divergence: the move lacks real participation. Trend state reads index direction, breadth and VIX pressure together, not price alone. Vol structure watches VIX level plus term structure (contango = calm, backwardation = stress) to size how much patience a level deserves. Leadership/Pressure show the 3 strongest/weakest sectors — where the move is actually coming from. The Desk translation line at the bottom is the plain-English verdict on price vs. participation." />
+            </span>
           }
         >
           <InternalsRegime data={data} />
@@ -4107,7 +4159,7 @@ const DataPointSection = ({ points, onRefresh }) => {
           sub="ETF proxies, credit, havens, sentiment components"
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Freshness at={at} />
+            <Freshness at={at} quality={sourceQuality(data, "positioning") || "live"} />
             <InfoTip text="A proxy read on risk appetite, not real order flow. The posture chip is a weighted score across SPY/QQQ/IWM/HYG (risk-on) vs TLT/GLD/UUP (defensive). Each row below is an ETF's % move plus relative volume, with a plain-English read — watch HYG (credit) vs SPY/QQQ: if credit isn't confirming a stock rally, the move is often fade-prone. The 3 signal tiles come from CNN Fear & Greed's individual components (put/call, junk bond demand, safe-haven demand, momentum, breadth), not the headline number, so they can disagree with it. The notes below are two spreads (growth vs Dow, credit vs duration) plus a sector-breadth count." />
             </span>
           }
@@ -7181,7 +7233,7 @@ const StrategyLabTab = ({ notify = null, auth = null }) => {
               <Zap size={14} style={{ color: C.brass, flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontFamily: "'Space Grotesk',sans-serif", fontWeight: 600, fontSize: 12, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--text)" }}>Live signal</div>
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>Evaluates completed {p.interval} bars · auto-refreshes every 60s</div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>Evaluates completed {p.interval} bars · this tab refreshes every 60s</div>
               </div>
               <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto", flexShrink: 0 }} title="Re-check the latest bar now" onClick={() => setPollSeq((n) => n + 1)}>
                 <RefreshCw size={12} className={live.status === "idle" || live.status === "loading" ? "spin" : undefined} /> Refresh
@@ -7213,9 +7265,16 @@ const StrategyLabTab = ({ notify = null, auth = null }) => {
                   {check(st.inWindow ? "pass" : "fail", "Session window", `bar ${st.etHour}:${String(st.etMinute).padStart(2, "0")} ET · trades ${sH}:00 → ${eH}:00`)}
                 </div>
                 <div style={{ marginTop: 11, fontSize: 11.5, color: "var(--faint)", lineHeight: 1.5 }}>
-                  Signals fire on bar close, never mid-bar. Detection runs while the desk is open — signals that print while it's closed
-                  aren't journaled.
+                  Signals fire on bar close, never mid-bar. This tab journals the config on screen while it is open.
+                  A scheduled check also journals the desk default (SPY · 1h) when nobody is here
+                  {live.data?.scheduled?.checkedAt ? ` — last scheduled check ${new Date(live.data.scheduled.checkedAt).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET` : ""}.
+                  {p.symbol === "SPY" && p.interval === "1h" ? "" : " Other symbols and timeframes are only checked while this tab is open."}
                 </div>
+                {!!live.data?.scheduled?.recent?.length && p.symbol === (live.data.scheduled.symbol || "SPY") && p.interval === (live.data.scheduled.interval || "1h") && (
+                  <div style={{ marginTop: 8, fontSize: 11.5, color: C.muted, lineHeight: 1.5 }}>
+                    Scheduled journal: {live.data.scheduled.recent.slice(-3).map((entry) => `${entry.side} ${algoTime(entry.signalTs)} (${entry.status})`).join(" · ")}
+                  </div>
+                )}
               </>
             )}
           </div>

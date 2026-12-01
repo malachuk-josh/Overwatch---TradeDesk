@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import deskHandler from "../api/desk.js";
+import deskHandler, { __resetFeedCaches } from "../api/desk.js";
 import { jsonBody, request, response } from "./helpers/http.js";
 
 // Yahoo daily chart for a 5-session window. chartPreviousClose is the close BEFORE the window,
@@ -52,6 +52,7 @@ describe("points op data sources", () => {
   beforeEach(() => {
     delete process.env.CLERK_SECRET_KEY;
     delete process.env.FINNHUB_API_KEY;
+    __resetFeedCaches();
     vi.stubGlobal("fetch", routedFetch());
   });
   afterEach(() => vi.unstubAllGlobals());
