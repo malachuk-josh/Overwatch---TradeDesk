@@ -323,13 +323,31 @@ export class BrowserSpeaker {
     this.pending++;
     u.onstart = () => {
       this.lastHeard = sentence;
+      arm();
       this.opts.onStart?.();
     };
     this.live.add(u);
+    let finished = false;
+    let watchdog = null;
     const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(watchdog);
       this.live.delete(u);
       this.pending = Math.max(0, this.pending - 1);
       if (this.pending === 0) this.opts.onIdle?.();
+    };
+    // iOS in a home-screen app can report an utterance as started and then never make a sound or
+    // end it, which left the desk stuck on "talking". Give each one a generous time to finish (it
+    // can't start before the ones queued ahead of it), then call it stalled and say so.
+    const arm = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        if (finished) return;
+        done();
+        speechSynthesis.cancel();
+        this.opts.onError?.("The device voice stalled without speaking. Adding ElevenLabs voices fixes this on iPhone.");
+      }, 4000 + text.length * 110);
     };
     u.onend = done;
     u.onerror = (e) => {
@@ -340,6 +358,8 @@ export class BrowserSpeaker {
     };
     if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
+    // A queued utterance that never starts is caught too, once everything ahead of it should be done.
+    if (this.pending === 1) arm();
   }
 
   stop() {

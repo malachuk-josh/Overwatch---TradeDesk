@@ -61,10 +61,10 @@ import Search from "lucide-react/dist/esm/icons/search.mjs";
 import PanelLeftClose from "lucide-react/dist/esm/icons/panel-left-close.mjs";
 import PanelLeftOpen from "lucide-react/dist/esm/icons/panel-left-open.mjs";
 import Upload from "lucide-react/dist/esm/icons/upload.mjs";
-import Mic from "lucide-react/dist/esm/icons/mic.mjs";
 import { PERSONAS } from "./personas.js";
-// The voice desk loads on first open, so its audio engine never weighs on the main bundle.
-const DeskTalk = React.lazy(() => import("./DeskTalk.jsx"));
+// The voice desk is always on (a tap must start the mic synchronously), so it loads with the app —
+// as its own chunk, see vite.config.js.
+import DeskTalk, { HeaderTalkButton, NavTalkButton } from "./DeskTalk.jsx";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
@@ -887,6 +887,16 @@ const saveStored = async (key, val) => {
 
 // localStorage-backed state so per-view UI prefs (level-map ticker/timeframe, card collapse state)
 // survive a refresh instead of snapping back to defaults.
+// A desk lead opening a Lab or Library sub-tab by voice (see talkActionsRef in Overwatch).
+const SUBVIEW_EVENT = "overwatch:subview";
+const useSubViewEvent = (pane, setView) => {
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.pane === pane && typeof e.detail.view === "string") setView(e.detail.view); };
+    window.addEventListener(SUBVIEW_EVENT, on);
+    return () => window.removeEventListener(SUBVIEW_EVENT, on);
+  }, [pane, setView]);
+};
+
 const usePersistentState = (key, initial) => {
   const [val, setVal] = useState(() => {
     try { const s = window.localStorage.getItem(key); return s != null ? JSON.parse(s) : initial; } catch { return initial; }
@@ -4887,6 +4897,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   const [secShown, setSecShown] = useState(() => !!secondary && secondary !== instrument);
   const [noteShown, setNoteShown] = useState(() => !!(notes && notes.trim()));
   const [toolView, setToolView] = usePersistentState("overwatch:thesis:toolview", "research");
+  useSubViewEvent("thesis", setToolView);
   const [inputsCollapsed, setInputsCollapsed] = usePersistentState("overwatch:thesis:synth:inputscollapsed", false);
   // The Options Calc used to be its own sub-tab; it now lives inline in Synthesis. Migrate any stored
   // "options" view back to Synthesis so a returning user doesn't land on a dead tab.
@@ -6274,6 +6285,7 @@ const ArchiveTab = ({
   // (mirrors the Thesis Lab / Algo Lab split). Journal leads since it was the section shown
   // open by default before this became tabbed.
   const [libTab, setLibTab] = usePersistentState("overwatch:library:toolview", "journal");
+  useSubViewEvent("library", setLibTab);
   // Academy was retired — migrate anyone whose stored view still points at the dead tab back to the
   // Journal. (Research itself lives in the Thesis Lab; "researcharchive" here is just its saved-briefs
   // list, a distinct tab from the old pre-move "research" id, so it's not part of this migration.)
@@ -8404,18 +8416,30 @@ export default function Overwatch() {
   }, [archiveHistory, researchReports, news.data]);
 
   // --- talk to the desk (voice) ---
-  const [talkOpen, setTalkOpen] = useState(false);
-  const [talkMounted, setTalkMounted] = useState(false);
-  const openTalk = useCallback(() => { setTalkMounted(true); setTalkOpen(true); }, []);
   // What a desk lead "sees" when you talk to them: a bounded snapshot of the board, today's call,
   // the wire and the calendar, rebuilt fresh for every turn. The server treats it as untrusted data.
+  // `nav` comes first (the server truncates long snapshots) and lists what the leads can open: the
+  // server checks every tool call against it, so a lead can only open what's really there.
   const snapshotRef = useRef(null);
   snapshotRef.current = () => {
     const num = (v, d = 2) => (Number.isFinite(Number(v)) ? +Number(v).toFixed(d) : null);
     const t = thesis.data || archiveHistory.find((e) => (!e._type || e._type === "thesis") && !e._sample && e.headline);
     const fg = market.data?.fearGreed;
     const vix = points.data?.vix;
+    const savedTheses = archiveHistory.filter((e) => (!e._type || e._type === "thesis" || e._type === "newsletter") && e._id && (e.headline || e._thesis?.headline)).slice(0, 12);
     return {
+      nav: {
+        tab,
+        instrument,
+        instruments: THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })),
+        theses: savedTheses.map((e) => {
+          const x = e._type === "newsletter" ? e._thesis || e : e;
+          return { id: e._id, date: archiveStamp(e), by: displayPersonaName(e._personaName) || "Jack", inst: x.instrument || "SPX", bias: x.bias, headline: String(e.headline || x.headline || "").slice(0, 110), ...(e._sample ? { sample: true } : {}) };
+        }),
+        briefs: researchReports.filter((r) => r._id).slice(0, 8).map((r) => ({ id: r._id, date: r._date, inst: r.instrument, verdict: r.verdict, headline: String(r.headline || r.question || "").slice(0, 110) })),
+        thesisBlocked: generateBlockedReason
+          || (!anyData ? "the desk feeds haven't synced yet" : thesis.status === "loading" ? "a build is already running" : ""),
+      },
       board: (market.data?.tickers || []).filter((x) => x?.symbol && !hiddenSymbols.has(x.symbol)).slice(0, 30)
         .map((x) => ({ s: x.symbol, px: num(x.price), chg: num(x.changePct) })),
       sectors: (market.data?.sectors || []).slice(0, 11).map((x) => ({ n: x.name, chg: num(x.changePct) })),
@@ -8538,6 +8562,75 @@ export default function Overwatch() {
     THESIS_STOCK_SET.forEach((s) => { if (!visible.has(s)) hidden.add(s); });
     return hidden;
   }, [watchlist]);
+  // What the desk leads do in the app when you ask them to (api/_deskTools.js). The server has
+  // already checked each request against the snapshot; this carries it out.
+  const [buildTick, setBuildTick] = useState(0);
+  const generateRef = useRef(generateThesis);
+  generateRef.current = generateThesis;
+  useEffect(() => {
+    // Runs on the render after a voice build switched the instrument, so the build reads the new one.
+    if (buildTick) generateRef.current();
+  }, [buildTick]);
+  const talkActionsRef = useRef(null);
+  talkActionsRef.current = (a) => {
+    const subView = (pane, view) => {
+      // Write the sub-tab's stored value (read when the tab mounts) and tell a mounted one directly.
+      try { localStorage.setItem(pane === "thesis" ? "overwatch:thesis:toolview" : "overwatch:library:toolview", JSON.stringify(view)); } catch { /* storage blocked */ }
+      window.dispatchEvent(new CustomEvent(SUBVIEW_EVENT, { detail: { pane, view } }));
+    };
+    switch (a.action) {
+      case "view": {
+        const [area, sub] = String(a.view).split("-");
+        if (["pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
+        else if (area === "lab") { subView("thesis", { research: "research", algo: "algo", thesis: "synthesis" }[sub] || "synthesis"); setTab("thesis"); }
+        else if (area === "library") { subView("library", { journal: "journal", theses: "archive", research: "researcharchive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
+        else if (a.view === "alerts") setAlertsOpen(true);
+        else if (a.view === "notes") setNotesOpen(true);
+        else if (a.view === "settings") setSettingsOpen(true);
+        break;
+      }
+      case "instrument":
+        if (THESIS_INSTRUMENT_SYMBOLS.has(a.symbol)) { setInstrument(a.symbol); subView("thesis", "synthesis"); setTab("thesis"); }
+        break;
+      case "thesis": {
+        const e = archiveHistory.find((x) => x._id === a.id);
+        if (e) { setViewing(e._type === "newsletter" ? e._thesis || e : e); subView("thesis", "synthesis"); setTab("thesis"); }
+        break;
+      }
+      case "brief": {
+        const r = researchReports.find((x) => x._id === a.id);
+        if (r) { setResearchViewing(r); subView("thesis", "research"); setTab("thesis"); }
+        break;
+      }
+      case "alert":
+        armAlert({ symbol: a.symbol, level: a.level, label: a.note || "set by voice" });
+        break;
+      case "note": {
+        const line = `• ${String(a.text).trim()}`;
+        setNotes((prev) => {
+          const lines = (prev || "").split("\n").filter(Boolean);
+          return lines.includes(line) ? prev : [...lines, line].join("\n");
+        });
+        break;
+      }
+      case "refresh":
+        syncAll();
+        break;
+      case "build":
+        if (a.symbol && THESIS_INSTRUMENT_SYMBOLS.has(a.symbol)) setInstrument(a.symbol);
+        subView("thesis", "synthesis");
+        setTab("thesis");
+        setBuildTick((n) => n + 1);
+        break;
+      case "theme":
+        setLightMode(a.mode === "light");
+        break;
+      default:
+        break;
+    }
+  };
+  const onTalkAction = useCallback((a) => talkActionsRef.current?.(a), []);
+
   // Ordered to mirror the desk workflow: establish the regime on Market Pulse, read continuity in the
   // Library, screen the News, confirm event risk on the Calendar, then build the call last in the
   // Thesis Lab — the end of the workflow.
@@ -8668,9 +8761,8 @@ export default function Overwatch() {
             {anyLoading ? <RefreshCw size={14} className="spin" /> : winW > 760 ? <RefreshCw size={14} /> : <Zap size={14} />}
             {winW > 760 && (anyLoading ? "Syncing…" : "Refresh")}
           </button>
-          <button className="btn btn-ghost" onClick={openTalk} title="Talk to the desk — voice chat with Jack and the desk leads" aria-label="Talk to the desk">
-            <Mic size={16} />
-          </button>
+          {/* Phones get the raised mic in the bottom nav instead. */}
+          {winW > 760 && <HeaderTalkButton />}
           <button className="btn btn-ghost" onClick={() => setAlertsOpen(true)} title="Price alerts — arm levels and get paged when price crosses" aria-label="Price alerts" style={{ position: "relative" }}>
             <Bell size={16} />
             {(armedCount > 0 || hitCount > 0) && (
@@ -8721,13 +8813,22 @@ export default function Overwatch() {
           tests/layout-safety.test.js. */}
       {typeof document !== "undefined" && createPortal(
         <div className={`bd-bottom-nav${lightMode ? " light" : ""}`} aria-label="Mobile desk navigation">
+          {/* Pulse · News · Cal · [mic] · Lab · Library — the mic sits dead centre, raised, in reach
+              of a thumb. Two equal halves keep it centred despite the 3/2 split. */}
           <div className="bd-bottom-nav-inner">
-            {TABS.map((t) => (
-              <button key={t.id} aria-current={tab === t.id ? "page" : undefined} className={`bd-bnav-btn${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)}>
-                {t.badge ? <span className="bd-bnav-dot" /> : null}
-                <t.icon size={25} />
-                {t.short}
-              </button>
+            {[TABS.slice(0, 3), TABS.slice(3)].map((group, gi) => (
+              <React.Fragment key={gi}>
+                {gi === 1 && <NavTalkButton />}
+                <div className="bd-bnav-group">
+                  {group.map((t) => (
+                    <button key={t.id} aria-current={tab === t.id ? "page" : undefined} className={`bd-bnav-btn${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)}>
+                      {t.badge ? <span className="bd-bnav-dot" /> : null}
+                      <t.icon size={25} />
+                      {t.short}
+                    </button>
+                  ))}
+                </div>
+              </React.Fragment>
             ))}
           </div>
         </div>,
@@ -8779,11 +8880,7 @@ export default function Overwatch() {
         onGoThesis={() => setTab("thesis")}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
-      {talkMounted && (
-        <React.Suspense fallback={null}>
-          <DeskTalk open={talkOpen} onClose={() => setTalkOpen(false)} auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} />
-        </React.Suspense>
-      )}
+      <DeskTalk auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} onAction={onTalkAction} lightMode={lightMode} />
       <SettingsDrawer
         open={settingsOpen} onClose={() => setSettingsOpen(false)}
         watchlist={watchlist} setWatchlist={setWatchlist}
