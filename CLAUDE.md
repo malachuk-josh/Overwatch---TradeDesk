@@ -13,7 +13,8 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /api/archive/[id].js      GET  — serve stored HTML as standalone page
 /api/voice.js             Voice desk: talk to the desk leads (op-routed; see below)
 /src/personas.js          The five desk leads — shared by the app and api/voice.js
-/src/DeskTalk.jsx         Voice desk drawer (lazy-loaded) + /src/voice/ audio engine
+/api/_deskTools.js        The app actions the desk leads can take by voice (import-only)
+/src/DeskTalk.jsx         Always-on voice layer (live bar + panel, nav mic) + /src/voice/ audio engine
 ```
 
 Vercel's Hobby plan allows 12 serverless functions per project. Every non-underscored `.js`
@@ -34,6 +35,19 @@ signed-in Clerk session and are rate-limited.
 | `tts` | POST | One sentence in the lead's ElevenLabs voice (MP3) |
 | `stt-token` | GET | 60-second Deepgram token + vocabulary boosts |
 | `filler` | GET | A short "Mm." in the lead's voice, cached in Redis |
+
+The conversation lives above the pages, as in Barnabas: `DeskTalk` is mounted once (portaled to
+`<body>`), the raised mic in the centre of the phone's bottom nav and the desktop header's "Talk to
+Jack" button start it with one tap (`src/voice/talkStore.js`), and a slim bar keeps it running while
+you browse. Leads can work the app with the tools in `api/_deskTools.js` (open a view or sub-tab,
+change the Lab instrument, open a saved thesis or brief, arm an alert, pin a note, refresh, build a
+thesis, switch theme, hand off to another lead). The server checks every call against the `nav`
+section of the snapshot the app sends with each turn and streams accepted ones as `action` events;
+`talkActionsRef` in `App.jsx` carries them out. A new tool needs both halves.
+
+With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
+library (never a cloned voice) and caches the pick in Redis for a day. A lead's own
+`ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
 
 ### API Operations
 
@@ -76,7 +90,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `NEWSLETTER_SENDER_NAME` | Sender display name (default "Overwatch Desk") |
 | `NEWSLETTER_DELIVERY_TO` | Comma-separated recipient emails for delivery |
 | `ANTHROPIC_VOICE_MODEL` | Voice desk model (default `claude-sonnet-5-5`; falls back to Haiku 4.5 if rejected) |
-| `ELEVENLABS_API_KEY` | Desk lead voices (optional — the browser's own voice is used without it) |
+| `ELEVENLABS_API_KEY` | Desk lead voices (optional — the browser's own voice is used without it, which iPhone home-screen apps can't play). Alone, it auto-picks a voice per lead |
 | `ELEVENLABS_VOICE_JACK` | Jack's ElevenLabs voice id |
 | `ELEVENLABS_VOICE_JESSE` | Ghost of Jesse's voice id |
 | `ELEVENLABS_VOICE_MIKE` | Cousin Mike's voice id |
