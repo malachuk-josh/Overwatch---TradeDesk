@@ -1527,14 +1527,20 @@ select.bd-in option{background:var(--panel);color:var(--text)}
 }
 @media(min-width:761px){.talk-panel{max-height:min(640px,calc(100dvh - 120px))}}
 .talk-panel>*{flex:none}
-.talk-panel>.talk-transcript{flex:1 1 auto;min-height:96px}
+.talk-panel>.talk-body{
+  flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+.talk-body>*{flex:none}
+.talk-body>.talk-transcript{flex:1 1 auto;min-height:96px}
 .talk-panel .talk-check{max-height:30dvh;overflow-y:auto;overscroll-behavior:contain}
 .talk-prefs input{accent-color:var(--brass)}
 @media(max-width:760px){
-  .talk-panel{padding:12px;gap:9px}
+  .talk-panel,.talk-panel>.talk-body{gap:9px}
+  .talk-panel{padding:12px}
   .talk-panel .talk-mic{width:48px;height:48px}
   /* one swipeable row of leads, so the transcript keeps the height */
-  .talk-panel .talk-leads{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}
+  .talk-panel .talk-leads{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px;min-height:34px}
   .talk-panel .talk-leads::-webkit-scrollbar{display:none}
   .talk-panel .talk-lead{flex:none}
 }
@@ -1544,6 +1550,34 @@ select.bd-in option{background:var(--panel);color:var(--text)}
   padding:3px 8px;border-radius:999px;color:var(--brass);background:var(--brass-dim);border:1px solid rgba(59,130,246,.3);
 }
 .talk-hint-line{font-size:12px;color:var(--muted);line-height:1.5}
+/* walkie-talkie | hands-free: how the mic behaves, chosen per device */
+.talk-mode{display:flex;flex-direction:column;gap:6px}
+.talk-mode-seg{display:flex;padding:3px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+.talk-mode-seg button{
+  flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:9px;
+  border:1px solid transparent;background:none;color:var(--muted);font:600 12.5px 'Inter',sans-serif;cursor:pointer;
+  transition:color .13s,background .13s;
+}
+.talk-mode-seg button:hover{color:var(--text)}
+.talk-mode-seg button.on{color:var(--brass);background:var(--brass-dim);border-color:rgba(59,130,246,.35)}
+.talk-mode-seg button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+.talk-mode-note{font-size:11.5px;color:var(--muted);line-height:1.45}
+/* the bar's hands-free switch: a lit dot when the mic stays open */
+.talk-bar-mode{
+  flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--line2);background:none;color:var(--muted);font:600 11.5px 'Inter',sans-serif;white-space:nowrap;
+  transition:color .13s,background .13s,border-color .13s;
+}
+.talk-bar-mode:hover{color:var(--text)}
+.talk-bar-mode-dot{width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor;box-sizing:border-box}
+.talk-bar-mode[aria-pressed="true"]{color:var(--bull);border-color:rgba(34,197,94,.45);background:var(--bull-dim)}
+.talk-bar-mode[aria-pressed="true"] .talk-bar-mode-dot{background:var(--bull);border-color:var(--bull)}
+@media(max-width:430px){
+  .talk-bar{gap:2px}
+  .talk-bar-btn{width:36px;height:36px}
+  .talk-bar-main{padding-left:10px;gap:8px}
+}
+@media(max-width:380px){.talk-bar-mode{padding:0 8px;font-size:10.5px}}
 /* The page makes room while the conversation is up: toasts lift over it, and the page can scroll
    its last card clear of the bar. */
 body.talk-on .toasts{bottom:92px}
@@ -1584,6 +1618,12 @@ body.talk-on .toasts{bottom:92px}
 @media(prefers-reduced-motion:reduce){
   .bd-bnav-talk[data-state]::after{animation:none;transform:none}
 }
+/* hands-free on this device: a green dot on the mic, so you know before you tap that it stays open */
+.bd-bnav-talk[data-handsfree="on"]::before{
+  content:"";position:absolute;top:-1px;right:-1px;width:13px;height:13px;border-radius:50%;
+  background:var(--bull);border:2.5px solid var(--ink);box-sizing:border-box;
+}
+.talk-cta[data-handsfree="on"]::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--bull);margin-left:2px}
 @media(max-width:430px){.bd-bnav-talk{width:56px;height:56px;margin:-22px 4px 0}}
 
 /* desktop: the labelled Talk button in the header */

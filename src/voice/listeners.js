@@ -1,7 +1,8 @@
 // How the desk hears you. Ported from Barnabas's voice client:
-//   DeepgramListener  streaming speech-to-text with the trade's vocabulary boosted; hands-free, and
-//                     the echo cancellation that lets you talk over a lead to interrupt.
-//   BrowserListener   the browser's own recognition, push-to-talk only.
+//   DeepgramListener  streaming speech-to-text with the trade's vocabulary boosted: one turn at a
+//                     time (walkie-talkie) or an open mic, with the echo cancellation that lets you
+//                     talk over a lead to interrupt (hands-free).
+//   BrowserListener   the browser's own recognition: one turn at a time, ending when you stop talking.
 
 /** How long a pause ends your turn, in ms. Short feels quick; long is patient with a slow talker. */
 export const DEFAULT_PAUSE_MS = 700;
@@ -175,8 +176,10 @@ export class DeepgramListener {
     mute.connect(this.ctx.destination);
   }
 
-  /** Push-to-talk: give the last words a moment to arrive, then deliver everything heard. */
+  /** Done talking (a tap): give the last words a moment to arrive, then deliver everything heard. */
   finish() {
+    if (this.finishing) return;
+    this.finishing = true;
     try {
       this.ws?.send(JSON.stringify({ type: "Finalize" }));
     } catch {
@@ -184,8 +187,15 @@ export class DeepgramListener {
     }
     setTimeout(() => {
       this.flush();
-      this.close();
+      this.stop();
     }, 700);
+  }
+
+  /** End the turn now and report it closed, the way the browser's recognition ends when you stop. */
+  stop() {
+    const wasClosed = this.closed;
+    this.close();
+    if (!wasClosed) this.events.onClose();
   }
 
   release() {
