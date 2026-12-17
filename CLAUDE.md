@@ -39,7 +39,11 @@ signed-in Clerk session and are rate-limited.
 The conversation lives above the pages, as in Barnabas: `DeskTalk` is mounted once (portaled to
 `<body>`), the raised mic in the centre of the phone's bottom nav and the desktop header's "Talk to
 Jack" button start it with one tap (`src/voice/talkStore.js`), and a slim bar keeps it running while
-you browse. Leads can work the app with the tools in `api/_deskTools.js` (open a view or sub-tab,
+you browse. The mic has two modes, chosen per device (`overwatch:talk:mode`): walkie-talkie, the
+default, where each turn ends when you stop talking and the mic closes; and hands-free, where the
+mic stays open between replies (with `DEEPGRAM_API_KEY`, talking over a lead interrupts; on the
+device's own recognition the mic closes while the lead talks and reopens after). Hands-free lets go
+after three quiet minutes. Leads can work the app with the tools in `api/_deskTools.js` (open a view or sub-tab,
 change the Lab instrument, open a saved thesis or brief, arm an alert, pin a note, refresh, build a
 thesis, switch theme, hand off to another lead). The server checks every call against the `nav`
 section of the snapshot the app sends with each turn and streams accepted ones as `action` events;
@@ -98,7 +102,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `ELEVENLABS_VOICE_LOU` | Professor Lou's voice id |
 | `ELEVENLABS_VOICE_ID` | Shared fallback voice for any lead without their own |
 | `ELEVENLABS_MODEL` | ElevenLabs model (default `eleven_v4_turbo`) |
-| `DEEPGRAM_API_KEY` | Hands-free listening (optional — push-to-talk browser recognition without it) |
+| `DEEPGRAM_API_KEY` | Listening service (optional — the browser's own recognition without it). Hands-free with it lets you talk over a lead |
 | `FINNHUB_API_KEY` | Real-time US equity/ETF quotes (optional — delayed scanner/Yahoo without it) |
 | `CRON_SECRET` | Bearer token Vercel sends to `GET /api/desk?op=algocron` |
 | `CLERK_SECRET_KEY` | Verify signed-in sessions on protected ops |

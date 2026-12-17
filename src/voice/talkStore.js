@@ -4,7 +4,8 @@
 // moment browsers allow the microphone and audio to start.
 import { useSyncExternalStore } from "react";
 
-let state = { status: "idle", lead: "jack", leadName: "Jack", live: false, ready: false };
+// handsFree: the mic stays open between replies (the trader's choice; walkie-talkie otherwise).
+let state = { status: "idle", lead: "jack", leadName: "Jack", live: false, ready: false, handsFree: false };
 const listeners = new Set();
 let commands = {};
 

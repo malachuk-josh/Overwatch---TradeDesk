@@ -9,6 +9,10 @@
 //     allow either.
 //   * While it's live, a slim bar shows who's talking with mic, keyboard and end buttons; tap it for
 //     the whole conversation in a panel that floats over the desk without blocking it.
+//   * Two ways to talk. Walkie-talkie (the default, and right for a public place): tap, talk, and the
+//     mic closes when you stop. Hands-free (somewhere private): the mic stays open between replies.
+//     With the listening service you can talk over a lead to cut in; on the device's own
+//     recognition the mic reopens after each reply, and a tap cuts in.
 //   * The leads can work the app: open views, theses and briefs, change the Lab's instrument, arm
 //     alerts, pin notes, refresh, build a thesis, hand you to another lead. The server checks each
 //     request and streams it here as an `action`; App.jsx carries it out.
@@ -28,6 +32,7 @@ import Keyboard from "lucide-react/dist/esm/icons/keyboard.mjs";
 import ChevronDown from "lucide-react/dist/esm/icons/chevron-down.mjs";
 import RotateCcw from "lucide-react/dist/esm/icons/rotate-ccw.mjs";
 import AudioLines from "lucide-react/dist/esm/icons/audio-lines.mjs";
+import Radio from "lucide-react/dist/esm/icons/radio.mjs";
 import { PERSONAS } from "./personas.js";
 import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
@@ -41,8 +46,13 @@ const DEFAULT_LEAD = "jack";
 const FILLER_COUNT = 4;
 // If the first words aren't back this quickly, the lead says "Mm." so there's no dead air.
 const FILLER_DELAY_MS = 250;
-// Hands-free listening streams to a paid service: let go of the mic after this long with no speech.
+// Hands-free lets go of the mic after this long with nobody talking (and stops streaming to a paid
+// listening service).
 const HANDS_FREE_IDLE_MS = 3 * 60 * 1000;
+// On the device's recognition, hands-free reopens the mic this long after a lead stops talking, so
+// the tail of their voice isn't heard as you.
+const REOPEN_DELAY_MS = 300;
+const MODE_KEY = "overwatch:talk:mode";
 
 const stored = (key, fallback) => {
   try {
@@ -63,11 +73,20 @@ const store = (key, on) => {
 const localTime = () => `${new Date().toLocaleString("en-US", { timeZone: "America/New_York", weekday: "long", hour: "numeric", minute: "2-digit" })} ET`;
 const clock = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
-function statusText(status, handsFree, name) {
-  if (status === "listening") return handsFree ? "Listening — just talk. Tap the mic to stop." : "Listening — tap the mic when you're done";
+const storedMode = () => {
+  try {
+    return localStorage.getItem(MODE_KEY) === "handsfree" ? "handsfree" : "walkie";
+  } catch {
+    return "walkie";
+  }
+};
+
+// duplex: hands-free on the listening service, where talking over a lead interrupts them.
+function statusText(status, handsFree, duplex, name) {
+  if (status === "listening") return handsFree ? "Listening — just talk. Tap the mic to stop." : "Listening — it sends when you stop talking";
   if (status === "thinking") return `${name} is thinking…`;
-  if (status === "speaking") return handsFree ? `${name} is talking — talk to interrupt` : `${name} is talking — tap the mic to interrupt`;
-  return handsFree ? "Tap the mic for a hands-free conversation" : `Tap the mic and talk to ${name}`;
+  if (status === "speaking") return duplex ? `${name} is talking — talk to cut in` : `${name} is talking — tap the mic to cut in`;
+  return handsFree ? "Hands-free — tap the mic to start" : `Tap the mic and talk to ${name}`;
 }
 
 const VIEW_LABEL = {
@@ -120,8 +139,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const [draft, setDraft] = useState("");
   const [setup, setSetup] = useState(null);
   const [speak, setSpeak] = useState(() => stored("overwatch:talk:speak", true));
-  // Hands-free is the natural way to drive the desk by voice, so it's on unless you've turned it off.
-  const [handsFreePref, setHandsFreePref] = useState(() => stored("overwatch:talk:handsfree", true));
+  // Walkie-talkie unless you've switched this device to hands-free: a mic that stays open is a choice
+  // for somewhere private, never the default.
+  const [mode, setMode] = useState(storedMode);
   // "hidden": nothing on screen. "bar": the slim live bar. "panel": the whole conversation.
   const [view, setView] = useState("hidden");
   // Voice check: what this device actually reports, so a silent desk can be diagnosed from a screenshot.
@@ -130,7 +150,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const [lastTurn, setLastTurn] = useState(null);
 
   const cloudListening = Boolean(setup?.stt);
-  const handsFree = handsFreePref && cloudListening;
+  const handsFree = mode === "handsfree";
+  const duplex = handsFree && cloudListening;
   const voiceSource = setup?.tts ? setup.voices?.[lead] || "none" : "none";
   const cloudVoice = voiceSource !== "none";
   const name = PERSONAS[lead].name;
@@ -148,6 +169,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   cloudVoiceRef.current = cloudVoice;
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
+  const cloudListeningRef = useRef(cloudListening);
+  cloudListeningRef.current = cloudListening;
+  const viewRef = useRef("hidden");
 
   const speaker = useRef(null);
   const listener = useRef(null);
@@ -159,6 +183,14 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const pushBuffer = useRef([]);
   const lastFiller = useRef(-1);
   const idleTimer = useRef(null);
+  // Hands-free is running: the mic reopens for your next turn until you stop it, end the
+  // conversation, switch to walkie-talkie, or go quiet for a few minutes.
+  const autoListen = useRef(false);
+  const reopenTimer = useRef(null);
+  const startRef = useRef(null);
+  // Bumped whenever a listener is started or stopped here, so a closed listener's late events
+  // (the browser's recognition reports its end after it's been aborted) can't touch the next one.
+  const listenSession = useRef(0);
   const transcriptRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -193,8 +225,29 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       pendingHandoff.current = null;
       pendingQuestion.current = h.question ? { text: h.question } : null;
       setLead(h.lead);
+      // The new lead answers next; hands-free reopens the mic once they've finished.
+      if (pendingQuestion.current) {
+        setStatus("thinking");
+        return;
+      }
     }
-    setStatus(listener.current && handsFreeRef.current ? "listening" : "idle");
+    if (listener.current) {
+      setStatus("listening");
+      return;
+    }
+    // Hands-free: your turn again. On the device's recognition the mic was closed while the lead
+    // talked (it would hear them as you); now it reopens.
+    if (autoListen.current && viewRef.current !== "hidden") {
+      setStatus("listening");
+      clearTimeout(reopenTimer.current);
+      reopenTimer.current = setTimeout(() => {
+        if (autoListen.current && !listener.current && !streamOpen.current && !speaker.current?.busy() && viewRef.current !== "hidden") {
+          startRef.current?.(cloudListeningRef.current ? "duplex" : "turn");
+        }
+      }, REOPEN_DELAY_MS);
+      return;
+    }
+    setStatus("idle");
   }, []);
 
   // A speaker for this lead: their ElevenLabs voice when one is set, a tuned device voice otherwise.
@@ -229,6 +282,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
 
   const stopListening = useCallback(() => {
     clearTimeout(idleTimer.current);
+    idleTimer.current = null;
+    clearTimeout(reopenTimer.current);
+    listenSession.current += 1;
     if (listener.current) micChime(false);
     listener.current?.close();
     listener.current = null;
@@ -236,6 +292,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   }, [micChime]);
 
   const hush = useCallback(() => {
+    autoListen.current = false;
     speaker.current?.stop();
     stopListening();
     if (streamOpen.current) ignoreReply.current = true;
@@ -264,6 +321,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     if (!clean || !signedIn) return;
     setError(null);
     setHint(null);
+    // Only an open mic on the listening service (echo-cancelled) may keep listening while a lead
+    // answers; any other mic would hear the lead as you.
+    if (listener.current && !(handsFreeRef.current && cloudListeningRef.current)) stopListening();
     // The history the lead sees is the whole of each reply, including any part you cut off.
     const history = (threadsRef.current[forLead] || []).map((t) => ({ role: t.role === "trader" ? "user" : "assistant", text: `${t.text}${t.unheard}` }));
     const replyId = nextId++;
@@ -376,19 +436,46 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     sendRef.current(q.text, "voice", lead);
   }, [lead]);
 
-  function resetIdle(continuous) {
-    if (!continuous) return;
+  // Hands-free goes quiet after a few minutes with nobody talking. The clock restarts on your words
+  // and keeps running while the mic reopens between turns. Walkie-talkie needs none: each turn
+  // closes the mic.
+  function clearIdle() {
     clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => {
-      if (!listener.current || streamOpen.current || speaker.current?.busy()) return;
+    idleTimer.current = null;
+  }
+  function resetIdle() {
+    if (!handsFreeRef.current) return;
+    clearIdle();
+    const check = () => {
+      idleTimer.current = null;
+      if (!autoListen.current) return;
+      if (streamOpen.current || speaker.current?.busy()) {
+        idleTimer.current = setTimeout(check, 30000);
+        return;
+      }
+      autoListen.current = false;
       stopListening();
       setStatus("idle");
-      setHint("Stopped listening after a few quiet minutes. Tap the mic to pick it back up.");
-    }, HANDS_FREE_IDLE_MS);
+      setHint("Hands-free stopped after a few quiet minutes. Tap the mic to pick it back up.");
+    };
+    idleTimer.current = setTimeout(check, HANDS_FREE_IDLE_MS);
   }
 
-  async function startListening(continuous) {
+  /*
+   * kind:
+   *   "walkie"  one turn: listen until you stop talking, then send (a tap sends sooner)
+   *   "duplex"  hands-free on the listening service: an open mic; each pause sends, and talking over
+   *             a lead interrupts them
+   *   "turn"    hands-free on the device's recognition: one turn at a time, reopened after each reply
+   *             (settle) and after a silence that ended without words
+   */
+  async function startListening(kind) {
     let pushFallback = false;
+    const continuous = kind === "duplex";
+    const startedAt = Date.now();
+    listenSession.current += 1;
+    const session = listenSession.current;
+    const current = () => session === listenSession.current;
     setError(null);
     setHint(null);
     speaker.current?.unlock();
@@ -396,67 +483,106 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     pushBuffer.current = [];
     const events = {
       onInterim: (text) => {
+        if (!current()) return;
         setInterim(text);
-        resetIdle(continuous);
-        // Hands-free: talking over the lead interrupts (two words, so a cough doesn't).
-        if (continuous && text.split(/\s+/).filter(Boolean).length >= 2 && (speaker.current?.busy() || streamOpen.current) && !ignoreReply.current) {
+        if (text) resetIdle();
+        // Talking over the lead interrupts (two words, so a cough doesn't).
+        if (continuous && !pushFallback && text.split(/\s+/).filter(Boolean).length >= 2 && (speaker.current?.busy() || streamOpen.current) && !ignoreReply.current) {
           interrupt();
           setStatus("listening");
         }
       },
       onUtterance: (text) => {
-        resetIdle(continuous);
+        if (!current()) return;
+        resetIdle();
         if (continuous && !pushFallback) {
           if (speaker.current?.busy() || streamOpen.current) interrupt();
           sendRef.current(text, "voice");
-        } else {
-          pushBuffer.current.push(text);
+          return;
         }
+        pushBuffer.current.push(text);
+        // Walkie-talkie on the listening service: your pause ends the turn, just as the device's
+        // own recognition stops when you do.
+        if (!pushFallback && listener.current?.stop) listener.current.stop();
       },
-      onError: (message) => setError(message),
+      onError: (message) => {
+        if (!current()) return;
+        setError(message);
+        // A mic that failed shouldn't keep trying to reopen.
+        autoListen.current = false;
+      },
       onClose: () => {
-        clearTimeout(idleTimer.current);
+        if (!current()) return;
         listener.current = null;
-        micChime(false);
         setInterim("");
-        if (!continuous || pushFallback) {
-          const text = pushBuffer.current.join(" ").trim();
-          pushBuffer.current = [];
-          if (text) sendRef.current(text, "voice");
+        if (continuous && !pushFallback) {
+          micChime(false);
+          // The listening service dropped while hands-free was running: settle() reconnects.
+          if (autoListen.current && !streamOpen.current && !speaker.current?.busy()) settle();
           else setStatus((s) => (s === "listening" ? "idle" : s));
-        } else {
-          setStatus((s) => (s === "listening" ? "idle" : s));
+          return;
         }
+        const text = pushBuffer.current.join(" ").trim();
+        pushBuffer.current = [];
+        if (text) {
+          micChime(false);
+          sendRef.current(text, "voice");
+          return;
+        }
+        // Hands-free on the device's recognition: a silence that ended without words just means
+        // listen again (quietly — no chime). One that ended at once is a mic that isn't working.
+        if (kind === "turn" && autoListen.current && Date.now() - startedAt > 1500) {
+          clearTimeout(reopenTimer.current);
+          reopenTimer.current = setTimeout(() => {
+            if (autoListen.current && !listener.current && !streamOpen.current && !speaker.current?.busy()) startRef.current?.("turn");
+          }, 150);
+          return;
+        }
+        if (kind === "turn" && autoListen.current) {
+          autoListen.current = false;
+          setHint("Hands-free couldn't keep the mic open on this device. Tap the mic for each turn instead.");
+        }
+        micChime(false);
+        setStatus((s) => (s === "listening" ? "idle" : s));
       },
     };
-    const l = cloudListening ? new DeepgramListener({ events, getToken, terms: termsRef.current }) : new BrowserListener({ events });
+    // Walkie-talkie is patient with a slow talker; hands-free answers quicker.
+    const l = cloudListening
+      ? new DeepgramListener({ events, getToken, terms: termsRef.current, pauseMs: kind === "walkie" ? 1000 : undefined })
+      : new BrowserListener({ events });
     listener.current = l;
     setStatus("listening");
-    resetIdle(continuous);
+    // Hands-free always has the quiet-minutes clock running (it keeps its time across restarts).
+    if (kind !== "walkie" && !idleTimer.current) resetIdle();
     try {
       await l.start();
-      micChime(true);
+      // A quiet reopen keeps the mic "on" without a second chime; a tap that already stopped it, none.
+      if (current()) micChime(true);
     } catch (err) {
       l.close();
-      // Listening service down: fall back to the browser's own recognition, push-to-talk.
+      // Listening service down: fall back to the browser's own recognition, one turn at a time.
       if (cloudListening && browserRecognitionAvailable()) {
         const fallback = new BrowserListener({ events: { ...events, onUtterance: (t) => pushBuffer.current.push(t) } });
         pushFallback = true;
         listener.current = fallback;
         try {
           await fallback.start();
+          if (!current()) return;
           micChime(true);
-          setHint("Hands-free listening isn't available right now, so this uses your device's speech recognition. Tap the mic when you're done.");
+          setHint("The listening service isn't available right now, so this uses your device's speech recognition for this turn.");
           return;
         } catch {
           // fall through
         }
       }
+      if (!current()) return;
       listener.current = null;
+      autoListen.current = false;
       setStatus("idle");
       setError(err instanceof Error ? err.message : "Couldn't start listening.");
     }
   }
+  startRef.current = startListening;
 
   // The mic, from anywhere: the nav button, the header, the bar, the panel.
   function onMic() {
@@ -466,13 +592,18 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     }
     if (view === "hidden") setView("bar");
     if (handsFree) {
-      if (listener.current) {
+      // Running (listening, or about to reopen): the tap turns the mic off.
+      if (listener.current || (autoListen.current && status === "listening")) {
+        autoListen.current = false;
         interrupt();
         stopListening();
         setStatus("idle");
-      } else {
-        startListening(true);
+        return;
       }
+      autoListen.current = true;
+      resetIdle();
+      if (status === "speaking" || status === "thinking") interrupt();
+      startListening(cloudListening ? "duplex" : "turn");
       return;
     }
     if (status === "listening") {
@@ -480,15 +611,48 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       return;
     }
     if (status === "speaking" || status === "thinking") interrupt();
-    startListening(false);
+    startListening("walkie");
   }
+
+  // The walkie-talkie / hands-free switch. It's a tap, so turning hands-free on can open the mic
+  // right away; turning it off closes the mic at once.
+  function chooseMode(next) {
+    if (next === mode) return;
+    setMode(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // storage blocked: the choice lasts this visit
+    }
+    handsFreeRef.current = next === "handsfree";
+    setHint(null);
+    if (next === "walkie") {
+      autoListen.current = false;
+      clearIdle();
+      if (listener.current || status === "listening") {
+        stopListening();
+        setStatus((s) => (s === "listening" ? "idle" : s));
+      }
+      return;
+    }
+    if (!signedIn || (setup && !setup.chat)) return;
+    autoListen.current = true;
+    if (listener.current) stopListening();
+    resetIdle();
+    // On the device's recognition the mic waits for the lead to finish (settle reopens it); on the
+    // listening service it opens now, so you can cut in.
+    if (!cloudListening && (status === "speaking" || status === "thinking")) return;
+    startListening(cloudListening ? "duplex" : "turn");
+  }
+
   const micRef = useRef(onMic);
   micRef.current = onMic;
 
   useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel") }), []);
   useEffect(() => {
-    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true });
-  }, [status, lead, name, view]);
+    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree });
+  }, [status, lead, name, view, handsFree]);
+  viewRef.current = view;
 
   // While the conversation is on screen, the page makes room for it (toasts and the page bottom).
   useEffect(() => {
@@ -517,7 +681,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     pendingHandoff.current = null;
     setLead(id);
     setError(null);
-    setStatus(listener.current && handsFreeRef.current ? "listening" : "idle");
+    setStatus(listener.current ? "listening" : autoListen.current ? "listening" : "idle");
+    // Hands-free on the device's recognition: the mic was closed for the old lead's reply; reopen it.
+    if (autoListen.current && !listener.current) settle();
   }
 
   function end() {
@@ -542,9 +708,10 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const micSupported = cloudListening || browserRecognitionAvailable();
   const listening = status === "listening";
   const lastReply = [...turns].reverse().find((t) => t.role === "lead" && (t.text || t.acts?.length));
-  const barLabel = listening ? (interim || `${name} is listening`) : status === "thinking" ? `${name} is thinking…` : status === "speaking" ? `${name} is talking` : name;
-  const barSub = error || hint || (!listening && lastReply ? lastReply.text || lastReply.acts?.at(-1) : "") || (status === "idle" ? statusText("idle", handsFree, name) : "");
+  const barLabel = listening ? (interim || "Listening…") : status === "thinking" ? `${name} is thinking…` : status === "speaking" ? `${name} is talking` : name;
+  const barSub = error || hint || (!listening && lastReply ? lastReply.text || lastReply.acts?.at(-1) : "") || (status === "idle" ? statusText("idle", handsFree, duplex, name) : "");
   const MicGlyph = listening && handsFree ? MicOff : listening ? Square : Mic;
+  const modeNote = handsFree ? "The mic stays open between replies. Best in private." : "The mic closes when you stop talking. Good in public.";
 
   const layer = (
     <div className={`talk-layer${lightMode ? " light" : ""}`} data-view={view}>
@@ -556,6 +723,16 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               <strong>{barLabel}</strong>
               {barSub && <span className={`talk-bar-last${error ? " is-error" : ""}`}>{barSub}</span>}
             </span>
+          </button>
+          <button
+            type="button"
+            className="talk-bar-mode"
+            aria-pressed={handsFree}
+            onClick={() => chooseMode(handsFree ? "walkie" : "handsfree")}
+            title={handsFree ? "Hands-free is on — tap for walkie-talkie" : "Walkie-talkie — tap for hands-free"}
+          >
+            <span className="talk-bar-mode-dot" aria-hidden="true" />
+            Hands-free
           </button>
           <button
             type="button"
@@ -588,6 +765,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
             <button type="button" className="btn btn-ghost btn-sm" onClick={end} aria-label="End conversation"><X size={15} /></button>
           </div>
 
+          {/* Everything under the header scrolls as one when a short screen can't fit it, so the
+              header's minimise and end buttons never leave view. */}
+          <div className="talk-body">
           {!signedIn ? (
             <div className="talk-empty">
               Sign in to talk with the desk. Every lead can talk you through today's board, the thesis and
@@ -645,8 +825,22 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                 >
                   <MicGlyph size={24} />
                 </button>
-                <div className="talk-status">{micSupported ? statusText(status, handsFree, name) : "Voice input isn't available in this browser — type below."}</div>
+                <div className="talk-status">{micSupported ? statusText(status, handsFree, duplex, name) : "Voice input isn't available in this browser — type below."}</div>
               </div>
+
+              {micSupported && (
+                <div className="talk-mode">
+                  <div className="talk-mode-seg" role="radiogroup" aria-label="How the mic works">
+                    <button type="button" role="radio" aria-checked={!handsFree} className={!handsFree ? "on" : ""} onClick={() => chooseMode("walkie")}>
+                      <Radio size={14} /> Walkie-talkie
+                    </button>
+                    <button type="button" role="radio" aria-checked={handsFree} className={handsFree ? "on" : ""} onClick={() => chooseMode("handsfree")}>
+                      <AudioLines size={14} /> Hands-free
+                    </button>
+                  </div>
+                  <div className="talk-mode-note">{modeNote}</div>
+                </div>
+              )}
 
               <form className="talk-type" onSubmit={typed}>
                 <input ref={inputRef} className="bd-in" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Or type to ${name}…`} aria-label={`Message ${name}`} maxLength={4000} enterKeyHint="send" />
@@ -655,9 +849,6 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
 
               <div className="talk-prefs">
                 <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); store("overwatch:talk:speak", e.target.checked); if (!e.target.checked) speaker.current?.stop(); }} /> Speak replies</label>
-                {cloudListening && (
-                  <label><input type="checkbox" checked={handsFreePref} disabled={status !== "idle"} onChange={(e) => { setHandsFreePref(e.target.checked); store("overwatch:talk:handsfree", e.target.checked); }} /> Hands-free</label>
-                )}
                 <span className="talk-voice">{voiceLabel}</span>
                 {turns.length > 0 && (
                   <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { speaker.current?.stop(); if (streamOpen.current) ignoreReply.current = true; updateThread(lead, () => []); }}>
@@ -675,7 +866,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                   ["Desk server", !setup ? "checking…" : setup.error ? setup.error : `Claude ${setup.chat ? "on" : "OFF"} · voices ${setup.tts ? "on" : "off"} · listening ${setup.stt ? "on" : "off"}`],
                   [`${name} speaks with`, voiceLabel],
                   ["Speak replies", speak ? "on" : "OFF"],
-                  ["Listening", cloudListening ? `Deepgram${handsFree ? ", hands-free" : ", push-to-talk"}` : browserRecognitionAvailable() ? "device recognition, push-to-talk" : "not available"],
+                  ["Listening", `${cloudListening ? "Deepgram" : browserRecognitionAvailable() ? "device recognition" : "not available"} · ${handsFree ? (duplex ? "hands-free" : "hands-free, turn by turn") : "walkie-talkie"}`],
                   ["Device speech", typeof speechSynthesis === "undefined" ? "not available" : `${speechSynthesis.getVoices().length} voices${speechSynthesis.paused ? " · paused" : ""}`],
                   ["Audio session", typeof navigator !== "undefined" && navigator.audioSession ? navigator.audioSession.type : "not supported"],
                   ["App mode", window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone ? "home-screen app" : "browser"],
@@ -695,6 +886,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               <div className="talk-foot">Fictional desk characters — not financial advice.</div>
             </>
           )}
+          </div>
         </div>
       )}
     </div>
@@ -726,7 +918,7 @@ export function NavTalkButton() {
   const s = useTalkState();
   const live = s.status !== "idle";
   return (
-    <button type="button" className="bd-bnav-talk" data-state={s.status} aria-pressed={s.status === "listening"} aria-label={live ? `${s.leadName}: ${s.status}` : `Talk to ${s.leadName}`} onClick={() => talkStore.mic()}>
+    <button type="button" className="bd-bnav-talk" data-state={s.status} data-handsfree={s.handsFree ? "on" : undefined} aria-pressed={s.status === "listening"} aria-label={`${live ? `${s.leadName}: ${s.status}` : `Talk to ${s.leadName}`}${s.handsFree ? " (hands-free)" : ""}`} onClick={() => talkStore.mic()}>
       <Mic size={26} />
     </button>
   );
@@ -735,9 +927,9 @@ export function NavTalkButton() {
 /** The desktop header's Talk button: the same one tap, with words on it. */
 export function HeaderTalkButton() {
   const s = useTalkState();
-  const label = s.status === "listening" ? "Listening…" : s.status === "thinking" ? `${s.leadName} is thinking` : s.status === "speaking" ? `${s.leadName} is talking` : `Talk to ${s.leadName}`;
+  const label = s.status === "listening" ? (s.handsFree ? "Hands-free · listening" : "Listening…") : s.status === "thinking" ? `${s.leadName} is thinking` : s.status === "speaking" ? `${s.leadName} is talking` : `Talk to ${s.leadName}`;
   return (
-    <button type="button" className="btn talk-cta" data-state={s.status} aria-pressed={s.status === "listening"} onClick={() => talkStore.mic()} title="Talk to the desk — ask, or tell it what to open">
+    <button type="button" className="btn talk-cta" data-state={s.status} data-handsfree={s.handsFree ? "on" : undefined} aria-pressed={s.status === "listening"} onClick={() => talkStore.mic()} title="Talk to the desk — ask, or tell it what to open">
       <Mic size={15} />
       {label}
     </button>
