@@ -65,6 +65,8 @@ import { PERSONAS } from "./personas.js";
 // The voice desk is always on (a tap must start the mic synchronously), so it loads with the app —
 // as its own chunk, see vite.config.js.
 import DeskTalk, { HeaderTalkButton, NavTalkButton } from "./DeskTalk.jsx";
+import Play from "lucide-react/dist/esm/icons/play.mjs";
+import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
@@ -6425,7 +6427,34 @@ const ArchiveTab = ({
    SETTINGS DRAWER + TOASTS
    ================================================================ */
 
-const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory, onResetAll, storageOk, notify, auth, cloudSync }) => {
+// The 53-second promo. Tap to play with sound; nothing is fetched until then (preload="none"), so
+// the 7 MB file costs visitors nothing unless they press play. Portaled to <body> like every other
+// fixed layer (tests/layout-safety.test.js).
+const PromoModal = ({ open, onClose }) => {
+  const closeRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    document.addEventListener("keydown", onKey, true);
+    window.requestAnimationFrame(() => closeRef.current?.focus());
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+  if (!open || typeof document === "undefined") return null;
+  return portal(
+    <div className="promo-modal" role="dialog" aria-modal="true" aria-label="Overwatch in 53 seconds" onClick={onClose}>
+      <div className="promo-modal-inner" onClick={(e) => e.stopPropagation()}>
+        <button ref={closeRef} type="button" className="promo-close" onClick={onClose} aria-label="Close the video"><X size={18} /></button>
+        <video className="promo-video" controls playsInline preload="none" poster="/overwatch-promo-poster.jpg">
+          <source src="/overwatch-promo.mp4" type="video/mp4" />
+        </video>
+        <div className="promo-note">For informational and educational purposes only. Not financial advice.</div>
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
+const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory, onResetAll, storageOk, notify, auth, cloudSync, onWatchPromo = null }) => {
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   // Drawer sections: the desk controls (watchlist, danger zone) and the Meet the Team persona guide.
@@ -6616,6 +6645,11 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
 
         {view === "desk" && (
           <>
+        {onWatchPromo && (
+          <button className="btn promo-settings-btn" onClick={onWatchPromo}>
+            <Play size={14} /> Watch the 53-second tour of Overwatch
+          </button>
+        )}
         {CLERK_ENABLED && (
           <div className={`sync-status${auth?.signedIn && cloudSync?.status !== "error" ? " on" : ""}${cloudSync?.status === "error" ? " error" : ""}`} role="status" aria-live="polite">
             {!auth?.signedIn ? <><LogIn size={13} /> <span>Sign in (top bar) to sync your watchlist, weights and libraries across devices. Signed-out settings stay in this browser.</span></>
@@ -7531,6 +7565,10 @@ export default function Overwatch() {
   const [researchViewing, setResearchViewing] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const closePromo = useCallback(() => setPromoOpen(false), []);
+  // Signed-out visitors get a one-line invitation to the promo; dismissing it sticks on this device.
+  const [promoHintOff, setPromoHintOff] = usePersistentState("overwatch:promo:dismissed", false);
   const [storageReady, setStorageReady] = useState(false);
   // Theme defaults to dark, except a first-ever visit on a touch device — phone OR tablet/iPad (no
   // saved preference yet) — defaults to light for better readability outdoors / on the go. Touch is
@@ -8631,6 +8669,16 @@ export default function Overwatch() {
   };
   const onTalkAction = useCallback((a) => talkActionsRef.current?.(a), []);
 
+  const promoHint = CLERK_ENABLED && auth.ready && !auth.signedIn && !promoHintOff ? (
+    <div className="promo-hint">
+      <button type="button" className="promo-hint-play" onClick={() => setPromoOpen(true)}>
+        <span className="promo-hint-icon" aria-hidden="true"><Play size={13} /></span>
+        <span><b>New here?</b> See what Overwatch does <span className="promo-hint-len">· 53 sec</span></span>
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPromoHintOff(true)} aria-label="Hide this"><X size={14} /></button>
+    </div>
+  ) : null;
+
   // Ordered to mirror the desk workflow: establish the regime on Market Pulse, read continuity in the
   // Library, screen the News, confirm event risk on the Calendar, then build the call last in the
   // Thesis Lab — the end of the workflow.
@@ -8835,6 +8883,7 @@ export default function Overwatch() {
         document.body,
       )}
 
+      {promoHint}
       {splitOn ? (
         <main className="bd-main bd-main-split">
           <section className="split-pane">
@@ -8880,9 +8929,11 @@ export default function Overwatch() {
         onGoThesis={() => setTab("thesis")}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
+      <PromoModal open={promoOpen} onClose={closePromo} />
       <DeskTalk auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} onAction={onTalkAction} lightMode={lightMode} />
       <SettingsDrawer
         open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        onWatchPromo={() => { setSettingsOpen(false); setPromoOpen(true); }}
         watchlist={watchlist} setWatchlist={setWatchlist}
         onClearHistory={clearHistory} onResetAll={resetAll} storageOk={storageOk} notify={notify}
         auth={auth} cloudSync={cloudSync}

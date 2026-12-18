@@ -1697,3 +1697,38 @@ body.talk-on .toasts{bottom:92px}
 .talk-check dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 .talk-check dt{color:var(--muted)}
 .talk-check dd{margin:0;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:11px;overflow-wrap:anywhere}
+
+/* ---------- promo video ---------- */
+/* Signed-out visitors: one quiet line under the header inviting them to the 53-second promo. */
+.promo-hint{
+  display:flex;align-items:center;gap:8px;max-width:1480px;margin:14px auto 0;padding:0 22px;
+}
+.promo-hint-play{
+  flex:1;min-width:0;display:flex;align-items:center;gap:11px;padding:10px 14px;border-radius:12px;cursor:pointer;text-align:left;
+  border:1px solid rgba(59,130,246,.35);background:var(--brass-dim);color:var(--text);font:500 13px 'Inter',sans-serif;
+  transition:border-color .13s,background .13s;
+}
+.promo-hint-play:hover{border-color:var(--brass)}
+.promo-hint-icon{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--brass);color:#fff}
+.promo-hint-icon svg{margin-left:1px}
+.promo-hint-len{color:var(--muted)}
+@media(max-width:760px){.promo-hint{padding:0 max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px));margin-top:12px}}
+.promo-settings-btn{width:100%;justify-content:center;margin-bottom:12px}
+/* The player: portaled to <body>, always on a dark backdrop (the video is dark), above everything. */
+.promo-modal{
+  position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:rgba(2,6,23,.82);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+}
+.promo-modal-inner{position:relative;width:min(960px,100%);display:flex;flex-direction:column;gap:10px}
+.promo-video{
+  display:block;width:100%;aspect-ratio:16/9;max-height:calc(100dvh - 120px);background:#000;
+  border-radius:14px;border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 60px rgba(0,0,0,.6);
+}
+.promo-close{
+  align-self:flex-end;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;cursor:pointer;
+  border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.7);color:#fff;
+}
+.promo-close:hover{background:rgba(30,41,59,.9)}
+.promo-close:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}
+.promo-note{font:400 11px 'Inter',sans-serif;color:rgba(226,232,240,.7);text-align:center}
+@media(max-width:760px){.promo-modal{padding:12px}}
