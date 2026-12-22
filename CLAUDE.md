@@ -12,7 +12,10 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /api/archive/index.js     GET  — list archived newsletters (metadata)
 /api/archive/[id].js      GET  — serve stored HTML as standalone page
 /api/voice.js             Voice desk: talk to the desk leads (op-routed; see below)
-/src/personas.js          The five desk leads — shared by the app and api/voice.js
+/src/personas.js          The five desk leads as the app shows them: name, style, mark, colour
+/api/_personas.js         The same leads plus their character prompts (server-only, import-only)
+/src/homeLogic.js         Pure logic for Today, the bias strip, the briefing and the track record
+/src/home.jsx             Those screens: TodayTab, BiasStrip, LevelSheet, BriefingPlayer, TrackRecordCard
 /api/_deskTools.js        The app actions the desk leads can take by voice (import-only)
 /src/DeskTalk.jsx         Always-on voice layer (live bar + panel, nav mic) + /src/voice/ audio engine
 ```
@@ -52,6 +55,14 @@ section of the snapshot the app sends with each turn and streams accepted ones a
 With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
 library (never a cloned voice) and caches the pick in Redis for a day. A lead's own
 `ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
+
+### Today and the desk's call
+
+Today is the landing tab on the first open of each day (ET); a refresh keeps the tab you were on.
+`currentCall` picks the newest real thesis and says whether it was made today: an older one is always
+labelled "last call" and never tinted, and samples never count. Price levels open one sheet (alert,
+pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. Blue means "you can
+press this": show state and direction with other colours.
 
 ### API Operations
 

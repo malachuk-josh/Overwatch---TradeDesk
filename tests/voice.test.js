@@ -13,7 +13,7 @@ vi.mock("../api/archive/_shared.js", async (importOriginal) => ({
 const voice = await import("../api/voice.js");
 const { consumeRateLimit } = await import("../api/archive/_shared.js");
 const handler = voice.default;
-const { PERSONAS } = await import("../src/personas.js");
+const { PERSONAS } = await import("../api/_personas.js");
 
 function req({ method = "GET", op, body, query = {}, auth = "Bearer good" } = {}) {
   return {

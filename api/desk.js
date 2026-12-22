@@ -1,4 +1,5 @@
 import { authUserId, redisCmd, RedisError } from "./_userStore.js";
+import { PERSONAS } from "./_personas.js";
 import { randomBytes } from "node:crypto";
 
 const SYMBOLS = {
@@ -4155,7 +4156,8 @@ const normalizeResearchPayload = (raw) => {
     context: boundedString(raw.context, 1200),
     question: boundedString(raw.question, 2000),
     personaName: boundedString(raw.personaName, 40),
-    personaWho: boundedString(raw.personaWho, 1200),
+    // Looked up by name, never taken from the request: the browser doesn't get to supply prompt text.
+    personaWho: boundedString(Object.values(PERSONAS).find((p) => p.name === raw.personaName)?.who, 1200),
   };
 };
 

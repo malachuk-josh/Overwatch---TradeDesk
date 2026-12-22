@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { authUserId, json, redisCmd } from "./_userStore.js";
 import { consumeRateLimit } from "./archive/_shared.js";
-import { PERSONAS } from "../src/personas.js";
+import { PERSONAS } from "./_personas.js";
 import { DESK_TOOLS, runDeskTool } from "./_deskTools.js";
 
 /* ------------------------------ configuration ------------------------------ */

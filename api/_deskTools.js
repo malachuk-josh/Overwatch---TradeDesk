@@ -9,6 +9,7 @@
 // fit comes back to the model as a tool error it can recover from, instead of a silent no-op.
 
 export const VIEWS = Object.freeze({
+  today: "Today — the home screen: the call, key levels, next event, alerts, Jack's briefing",
   pulse: "Market Pulse — the board, breadth, sector rotation, sentiment",
   news: "News Intel — the wire",
   calendar: "Calendar — economic events and earnings",

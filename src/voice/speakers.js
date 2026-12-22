@@ -322,6 +322,7 @@ export class BrowserSpeaker {
     u.rate = tune.rate;
     this.pending++;
     u.onstart = () => {
+      if (!this.live.has(u)) return;
       this.lastHeard = sentence;
       arm();
       this.opts.onStart?.();
@@ -330,7 +331,9 @@ export class BrowserSpeaker {
     let finished = false;
     let watchdog = null;
     const done = () => {
-      if (finished) return;
+      // Not in `live`: stop() already dropped it, and its late "canceled" event mustn't count
+      // against whatever was queued next.
+      if (finished || !this.live.has(u)) return;
       finished = true;
       clearTimeout(watchdog);
       this.live.delete(u);
@@ -343,7 +346,7 @@ export class BrowserSpeaker {
     const arm = () => {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => {
-        if (finished) return;
+        if (finished || !this.live.has(u)) return;
         done();
         speechSynthesis.cancel();
         this.opts.onError?.("The device voice stalled without speaking. Adding ElevenLabs voices fixes this on iPhone.");
@@ -351,6 +354,7 @@ export class BrowserSpeaker {
     };
     u.onend = done;
     u.onerror = (e) => {
+      if (!this.live.has(u)) return;
       done();
       // "interrupted"/"canceled" are us stopping it; anything else (e.g. "not-allowed") is the
       // device refusing to speak, which used to fail without a word.
@@ -364,6 +368,7 @@ export class BrowserSpeaker {
 
   stop() {
     this.pending = 0;
+    this.live.clear();
     if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
   }
 
