@@ -225,7 +225,30 @@ export const BriefingPlayer = ({ open, onClose, briefing, getToken, lightMode })
 
 /* ---------------- Today ---------------- */
 
-export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing }) => {
+const LEVELS_KEY = "overwatch:today:levels";
+const LEVEL_CHIPS = ["SPX", "SPY", "QQQ", "IWM", "ES", "NQ"];
+
+/** Which instrument's levels to show: the call's by default ("" = follow the call), or one you pick. */
+const useLevelPick = (thesis, points, fetchLevels, syncedAt) => {
+  const [pick, setPick] = useState(() => { try { return localStorage.getItem(LEVELS_KEY) || ""; } catch { return ""; } });
+  const [got, setGot] = useState(null);
+  const inPoints = Boolean(points?.[pick.toLowerCase()]);
+  const isCall = pick === thesis?.instrument;
+  useEffect(() => {
+    if (!pick || inPoints) return undefined;
+    let dead = false;
+    fetchLevels(pick).then((levels) => { if (!dead) setGot({ symbol: pick, levels }); });
+    return () => { dead = true; };
+  }, [pick, inPoints, fetchLevels, syncedAt]);
+  const choose = (s) => {
+    setPick(s);
+    try { localStorage.setItem(LEVELS_KEY, s); } catch { /* storage blocked: lasts this visit */ }
+  };
+  const levels = got?.symbol === pick ? got.levels : null;
+  return { pick, choose, loading: Boolean(pick) && !inPoints && !isCall && got?.symbol !== pick, target: pick ? { symbol: pick, levels } : null };
+};
+
+export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, fetchLevels, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing }) => {
   const openLevel = useLevelSheet();
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -233,7 +256,10 @@ export const TodayTab = ({ call, leadId, leadName, market, points, news, events,
     return () => clearInterval(id);
   }, []);
   const tickers = market.data?.tickers || [];
-  const levels = todayLevels(call?.thesis, tickers, points, parseLevel);
+  const lp = useLevelPick(call?.thesis, points, fetchLevels, market.at?.ts);
+  const levels = todayLevels(call?.thesis, tickers, points, parseLevel, lp.target);
+  const chips = LEVEL_CHIPS.filter((s) => s === lp.pick || tickers.some((t) => t.symbol === s));
+  const others = tickers.map((t) => t.symbol).filter((s) => !chips.includes(s));
   const next = nextTimedEvent(events);
   const hits = alerts.filter((a) => a.triggered).sort((a, b) => (b.triggeredAt || 0) - (a.triggeredAt || 0));
   const story = news?.headlines?.[0];
@@ -272,13 +298,24 @@ export const TodayTab = ({ call, leadId, leadName, market, points, news, events,
 
       <section className="card today-levels" aria-label="Levels that matter">
         <div className="today-k"><b>LEVELS THAT MATTER</b>{levels && <span>{levels.symbol} <TickPrice value={levels.spot}>{num(levels.spot)}</TickPrice></span>}</div>
+        <div className="lvl-pick" role="group" aria-label="Instrument">
+          <button type="button" aria-pressed={!lp.pick} onClick={() => lp.choose("")}>{call ? "The call" : "Default"}</button>
+          {chips.map((s) => <button type="button" key={s} aria-pressed={lp.pick === s} onClick={() => lp.choose(s)}>{s}</button>)}
+          {others.length > 0 && (
+            <select aria-label="Another instrument" className={others.includes(lp.pick) ? "on" : ""} value={others.includes(lp.pick) ? lp.pick : ""} onChange={(e) => lp.choose(e.target.value)}>
+              <option value="" disabled>More</option>
+              {others.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          )}
+        </div>
+        {levels && <p className="lvl-src">{levels.source === "thesis" ? "From the desk's thesis" : "Daily pivot levels"}</p>}
         {levels ? levels.rows.map((r) => (
           <button type="button" key={r.label} className="lvl-row" onClick={() => openLevel?.({ symbol: levels.symbol, level: r.level, label: r.label })} title="Alert, pin or ask about this level">
             <span>{r.label}</span><b>{num(r.level)}</b>
             <i aria-hidden="true"><i data-side={r.level >= levels.spot ? "up" : "down"} style={{ width: `${Math.max(4, (Math.abs(r.level - levels.spot) / reach) * 100)}%` }} /></i>
             <em>{signed(r.level - levels.spot)}</em>
           </button>
-        )) : market.status === "loading" ? <p>Syncing prices…</p> : <div className="today-row"><p>No priced levels yet.</p><button type="button" className="btn btn-sm" onClick={onRefresh}>Refresh</button></div>}
+        )) : market.status === "loading" || lp.loading ? <p>Loading levels…</p> : <div className="today-row"><p>{lp.pick ? `No levels for ${lp.pick} right now.` : "No priced levels yet."}</p><button type="button" className="btn btn-sm" onClick={onRefresh}>Refresh</button></div>}
       </section>
 
       <button type="button" className="card today-tile" onClick={() => onGo("calendar")}>
