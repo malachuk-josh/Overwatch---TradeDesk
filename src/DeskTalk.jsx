@@ -90,7 +90,7 @@ function statusText(status, handsFree, duplex, name) {
 }
 
 const VIEW_LABEL = {
-  pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-research": "Research Lab", "lab-algo": "Algo Lab",
+  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-research": "Research Lab", "lab-algo": "Algo Lab",
   "lab-thesis": "Thesis Lab", "library-journal": "Jack's Journal", "library-theses": "Thesis Archive",
   "library-research": "Research Archive", "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
 };
@@ -645,13 +645,32 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     startListening(cloudListening ? "duplex" : "turn");
   }
 
+  // A question sent from elsewhere on the desk (a tapped level). It goes to Jack, and like a typed
+  // one it runs inside a tap, so it can switch audio on.
+  function ask(text) {
+    if (!signedIn || (setup && !setup.chat)) {
+      setView("panel");
+      return;
+    }
+    speaker.current?.unlock();
+    unlockEarcons();
+    if (view === "hidden") setView("bar");
+    if (status === "speaking" || status === "thinking") interrupt();
+    if (lead === DEFAULT_LEAD) send(text, "text");
+    else {
+      pendingQuestion.current = { text };
+      setLead(DEFAULT_LEAD);
+    }
+  }
+  const askRef = useRef(ask);
+  askRef.current = ask;
   const micRef = useRef(onMic);
   micRef.current = onMic;
 
-  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel") }), []);
+  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel"), ask: (t) => askRef.current(t), hush }), [hush]);
   useEffect(() => {
-    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree });
-  }, [status, lead, name, view, handsFree]);
+    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree, cloudVoice: Boolean(setup?.tts && (setup.voices?.jack || "none") !== "none") });
+  }, [status, lead, name, view, handsFree, setup]);
   viewRef.current = view;
 
   // While the conversation is on screen, the page makes room for it (toasts and the page bottom).
@@ -718,7 +737,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       {view === "bar" ? (
         <div className="talk-bar" data-state={status} role="region" aria-label="Talk to the desk">
           <button type="button" className="talk-bar-main" onClick={() => setView("panel")} aria-label="Open the conversation">
-            <span className="talk-bar-dot" aria-hidden="true" />
+            <span className="talk-bar-mark" style={{ "--lead": PERSONAS[lead].color }} aria-hidden="true">{PERSONAS[lead].mark}</span>
             <span className="talk-bar-text">
               <strong>{barLabel}</strong>
               {barSub && <span className={`talk-bar-last${error ? " is-error" : ""}`}>{barSub}</span>}
@@ -780,6 +799,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               <div className="talk-leads" role="radiogroup" aria-label="Who you're talking to">
                 {LEADS.map((id) => (
                   <button key={id} type="button" role="radio" aria-checked={lead === id} className={`talk-lead${lead === id ? " on" : ""}`} onClick={() => pickLead(id)} title={PERSONAS[id].style}>
+                    <span className="lead-mark" aria-hidden="true" style={{ width: 18, height: 18, fontSize: 8, background: PERSONAS[id].color }}>{PERSONAS[id].mark}</span>
                     {PERSONAS[id].name}
                     {id === DEFAULT_LEAD && <span className="talk-lead-tag">head trader</span>}
                   </button>

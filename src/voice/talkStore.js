@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 
 // handsFree: the mic stays open between replies (the trader's choice; walkie-talkie otherwise).
-let state = { status: "idle", lead: "jack", leadName: "Jack", live: false, ready: false, handsFree: false };
+let state = { status: "idle", lead: "jack", leadName: "Jack", live: false, ready: false, handsFree: false, cloudVoice: false };
 const listeners = new Set();
 let commands = {};
 
@@ -30,6 +30,10 @@ export const talkStore = {
   /** Start or stop talking — call from the tap itself. */
   mic: () => commands.mic?.(),
   open: () => commands.open?.(),
+  /** Put a question to the lead in the conversation, as if it had been typed. */
+  ask: (text) => commands.ask?.(text),
+  /** Stop listening and talking (another voice is about to speak). */
+  hush: () => commands.hush?.(),
 };
 
 export function useTalkState() {

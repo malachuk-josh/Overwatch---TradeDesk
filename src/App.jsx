@@ -65,6 +65,10 @@ import { PERSONAS } from "./personas.js";
 // The voice desk is always on (a tap must start the mic synchronously), so it loads with the app —
 // as its own chunk, see vite.config.js.
 import DeskTalk, { HeaderTalkButton, NavTalkButton } from "./DeskTalk.jsx";
+import { BiasStrip, BriefingPlayer, LeadMark, LevelProvider, LevelSheet, TickPrice, TodayTab, TrackRecordCard, briefingFrom, primeBriefing, useLevelSheet } from "./home.jsx";
+import { currentCall, etClock } from "./homeLogic.js";
+import Home from "lucide-react/dist/esm/icons/house.mjs";
+import Ellipsis from "lucide-react/dist/esm/icons/ellipsis.mjs";
 import Play from "lucide-react/dist/esm/icons/play.mjs";
 import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
@@ -470,8 +474,18 @@ const accountArchiveKey = (userId) => `${ARCHIVE_KEY}:${userId || "signed-out"}`
 const accountResearchKey = (userId) => `overwatch:research:reports:${userId || "signed-out"}`;
 const TAB_KEY = "overwatch:tab";
 // Valid tab ids — layout restore is validated against these so a stale/bad id can't blank the view.
-const LAYOUT_TAB_IDS = ["archives", "pulse", "news", "calendar", "thesis"];
-const safeTab = (id, fallback = "pulse") => (LAYOUT_TAB_IDS.includes(id) ? id : fallback);
+const LAYOUT_TAB_IDS = ["today", "archives", "pulse", "news", "calendar", "thesis"];
+const safeTab = (id, fallback = "today") => (LAYOUT_TAB_IDS.includes(id) ? id : fallback);
+// The first open of each day lands on Today; after that a refresh keeps the view you were on.
+const TAB_DAY_KEY = "overwatch:tab:day";
+const FIRST_OPEN_TODAY = (() => {
+  try {
+    const { key } = etClock();
+    const first = localStorage.getItem(TAB_DAY_KEY) !== key;
+    if (first) localStorage.setItem(TAB_DAY_KEY, key);
+    return first;
+  } catch { return false; }
+})();
 const TOP_ASSET_CARD_ORDER = ["SPX", "SPY", "ES", "NDX", "QQQ", "NQ", "DJI", "DIA", "YM"];
 
 /* ---------------- formatting helpers ---------------- */
@@ -1177,7 +1191,7 @@ const PERSONA_TILT = {
 const PILLAR_LABEL = { technicals: "Technicals", macro: "Macro/News", sentiment: "Sentiment", positioning: "Positioning/Flows", eventRisk: "Event Risk" };
 
 // User-facing "Meet the Team" bios for the Desk Settings drawer — a plain-language read on who each
-// desk lead is and how picking them changes the desk logic. Kept separate from PERSONAS[].who (those
+// desk lead is and how picking them changes the desk logic. Kept separate from the character prompts in api/_personas.js (those
 // are the full voice guides fed to the model, with prompt-only instructions a reader shouldn't see).
 // The pillar chips render straight from PERSONA_TILT so this panel can never drift from the logic.
 const TEAM_BIOS = {
@@ -1217,89 +1231,6 @@ const personaWeights = (weights, persona) => {
   // prompt's emphasis line never credits a pillar the persona actually de-weights.
   const top = [...PILLAR_KEYS].filter((k) => (tilt[k] || 0) > 0).sort((a, b) => tilt[b] - tilt[a]).slice(0, 2).map((k) => PILLAR_LABEL[k]);
   return { weights: out, emphasis: top.length >= 2 ? `${top[0]} and ${top[1]}` : (top[0] || "the weighted pillars") };
-};
-
-const thesisPrompt =({ market, news, points, timing, weights, lean, risk, notes, instrument, deskContext, focusSpot, focusLevels, pair, jackJournal = [], persona = DEFAULT_PERSONA }) => {
-  const trader = PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA];
-  const eff = personaWeights(weights, persona);
-  const focus = thesisInstrumentConfig(instrument);
-  const isStock = focus.group === "stock";
-  const journalBlock = jackJournal.length ? `
-=== ${trader.name.toUpperCase()}'S JOURNAL (your recent published desk notes, newest first) ===
-${jackJournal.map((j) => `- ${j.when} · ${j.type}${j.instrument ? ` · ${j.instrument}` : ""}${j.bias ? ` · ${j.bias}` : ""}${j.title ? ` — "${j.title}"` : ""}`).join("\n")}
-These are YOUR recent calls. In "deskRead", reference them for continuity: name whether today's call continues, extends, or breaks from your recent lean, and handle a break the way YOU would (whether that means flipping fast or holding a thesis through the noise).
-` : "";
-  const stockLevelsLine = focusLevels
-    ? `${focus.symbol} live levels (use these exact numbers for the action level and targets): spot ${fmtNum(focusLevels.spot, 2)}, pivot ${fmtNum(focusLevels.pivot, 2)}, supports ${(focusLevels.supports || []).map((x) => fmtNum(x, 2)).join(" / ") || "n/a"}, resistances ${(focusLevels.resistances || []).map((x) => fmtNum(x, 2)).join(" / ") || "n/a"} (as of ${focusLevels.asOf || "now"}).`
-    : "";
-  // Focus-level stale-cash guard: overnight, a cash focus (SPY/QQQ/DIA/SPX/NDX) is frozen at its last
-  // 4:00pm ET close while its own futures proxy trades the new session live. The model must read the
-  // futures as the forward read-through, not price a phantom spread against the stale cash quote.
-  const focusStaleNote = (timing?.staleCashRisk && !isStock && focus.group !== "futures" && focus.futures && focus.futures !== focus.symbol)
-    ? `\nOVERNIGHT — READ-THROUGH, NOT A SPREAD: the cash market is CLOSED, so ${focus.symbol}'s quote above is its last 4:00pm ET regular-session close (frozen), while ${focus.futures} trades tonight's new session live. Use ${focus.futures} as the live read-through for where ${focus.symbol} will OPEN. Do NOT treat the gap between ${focus.symbol}'s stale close and ${focus.futures}'s live price — or their differing % changes — as a spread, divergence or dislocation to fade; it is just the overnight move / a new futures day.`
-    : "";
-  // Stale-cash spread guard: when the cash session is closed, a cash leg (ETF/index/stock) is frozen
-  // at its last 4:00pm ET close while a futures leg trades the new overnight session. Their prices and
-  // % changes are measured over different windows, so the raw gap between them is a session-boundary
-  // artifact (a new futures day), NOT a tradeable relative-value spread. Warn the model explicitly —
-  // and hardest when the two legs track the SAME underlying (e.g. QQQ & NQ), where no independent
-  // spread exists at all overnight.
-  const pairCfg = pair ? thesisInstrumentConfig(pair.symbol) : null;
-  const focusIsFut = focus.group === "futures";
-  const pairIsFut = pairCfg?.group === "futures";
-  const mixedCashFutures = !!timing?.staleCashRisk && pairCfg && (focusIsFut !== pairIsFut);
-  const sameUnderlying = pairCfg && focus.futures && focus.futures === pairCfg.futures;
-  const cashLeg = focusIsFut ? pair?.symbol : focus.symbol;
-  const futLeg = focusIsFut ? focus.symbol : pair?.symbol;
-  const staleSpreadNote = !mixedCashFutures ? "" : sameUnderlying
-    ? `
-IMPORTANT — NO OVERNIGHT SPREAD: ${futLeg} is the futures proxy for ${cashLeg} (same underlying). The cash market is CLOSED, so ${cashLeg}'s quote is its last 4:00pm ET regular-session close while ${futLeg} is trading tonight's new session. There is NO real relative-value spread between them right now — any price or percentage difference is just the overnight gap / new futures day, NOT a dislocation to fade. Treat ${futLeg} as the live read-through for where ${cashLeg} will open; do not manufacture a pairs trade or call a spread between them.`
-    : `
-NOTE — STALE-CASH SPREAD: the cash market is CLOSED, so ${cashLeg} shows its last regular-session close while ${futLeg} trades live in the new overnight session. Their percentage changes are measured over different windows — do not treat the raw gap between them as a clean relative-value spread; lean on ${futLeg}'s live session for the real-time read.`;
-  const pairBlock = pair ? `
-=== PAIRED INSTRUMENT (relative-value context) ===
-The trader is weighing ${focus.symbol} alongside ${pair.symbol} (${pair.name})${pair.spot ? `, trading near ${fmtNum(pair.spot, 2)}` : ""}.${pair.levels ? ` ${pair.symbol} levels: pivot ${fmtNum(pair.levels.pivot, 2)}, supports ${(pair.levels.supports || []).map((x) => fmtNum(x, 2)).join(" / ") || "n/a"}, resistances ${(pair.levels.resistances || []).map((x) => fmtNum(x, 2)).join(" / ") || "n/a"}.` : ""}${staleSpreadNote}
-In "pairRead", give a concise relative-value read: how ${focus.symbol} is likely to perform RELATIVE to ${pair.symbol} today (e.g. favour long ${focus.symbol} / short ${pair.symbol} or the reverse), the correlation or divergence to watch, and the key level on each leg. Keep the headline bias, score and levels focused on ${focus.symbol}; the pair read is an additional relative-value angle, not the primary call.
-` : "";
-  return `You are ${trader.name}, head trader at Overwatch Intelligence's desk. Build today's daily bias thesis for trading ${focus.focusLabel}. Today is ${dateLine()}.
-
-=== WHO YOU ARE ===
-${trader.who}
-Write the summary, game plan and deskRead in ${trader.name}'s voice and decision framework — not just a different accent on the same call: let your lens shape which evidence you privilege, how you size conviction, and how you express the levels (a rules-based trader states triggers, not forecasts). Direct, first-person where natural, zero hedging filler.
-${journalBlock}
-=== LIVE DESK DATA ===
-${condenseMarket(market)}
-
-${condenseNews(news)}
-
-${condensePoints(points)}
-
-=== TIMING CONTEXT ===
-${condenseTiming(timing)}
-
-=== DESK CONFIGURATION ===
-Pillar weights (0-100, higher = more influence on the call): Technicals ${eff.weights.technicals}, Macro/News ${eff.weights.macro}, Sentiment ${eff.weights.sentiment}, Positioning/Flows ${eff.weights.positioning}, Event Risk ${eff.weights.eventRisk}.
-These weights already fold ${trader.name}'s natural emphasis on ${eff.emphasis} into the desk's manual sliders — score with them, and let that emphasis show in which drivers you rank first.
-Directional lean: ${lean === "auto" ? "none — derive direction purely from the data" : `trader is leaning ${lean} — stress-test that lean against the data and push back if it is not justified`}.
-Risk appetite: ${risk}.
-Primary instrument focus: ${focus.symbol} (${focus.name})${focusSpot ? `, currently trading near ${fmtNum(focusSpot, 2)}` : ""} with ${focus.futures} futures as the ${isStock ? "index hedge" : "live execution"} proxy when relevant.${focusStaleNote}
-${isStock ? `IMPORTANT — ${focus.symbol} is a SINGLE STOCK. The support/resistance/pivot numbers in the data above (SPX / NDX / DJI) are INDEX levels, NOT ${focus.symbol}'s — use the index internals only as macro proxy context and say so. ${stockLevelsLine ? `${stockLevelsLine} Build the action level, upside and downside targets, game plan, invalidation and watch list from THESE ${focus.symbol} numbers — give specific prices, not vague descriptions.` : `Build the levels around ${focus.symbol}'s OWN price${focusSpot ? ` (live near ${fmtNum(focusSpot, 2)})` : ""} and your knowledge of its recent range, with specific prices.`} NEVER quote an index level as if it were ${focus.symbol}'s level. Your "Technicals" pillar evidence for ${focus.symbol} is its own price/level data (above) plus your knowledge of its recent range and catalysts — NOT index breadth/trend, which is macro/sector regime context, not a technical read on ${focus.symbol} itself. Don't substitute one for the other.` : ""}
-Trader notes: ${notes ? notes : "none"}.
-${deskContext ? `
-=== DESK HEDGE & OPTIONS STRUCTURES (trader is actively considering these) ===
-${deskContext}
-Weave these into the game plan with SPECIFICS: state whether each structure fits today's bias, conviction, and risk appetite; give concrete entry, profit-taking and stop/exit guidance for the priced option or hedge (reference the actual strike, premium and the thesis's own upside/downside levels); and flag any mismatch (e.g. paying for downside puts into a high-conviction bullish call).
-` : ""}${pairBlock}
-Respond with ONLY a raw JSON object — no markdown fences, no commentary. Exact schema:
-{"bias":"bullish|bearish|neutral","score":<integer -100 to 100>,"conviction":<integer 1-10>,"timestamp":"<generated time and ET session>","timingNote":"<one short timestamp/data-freshness note; mention stale cash-index risk when relevant>","headline":"<punchy 6-12 word thesis headline>","summary":"<4-5 sentence thesis grounded in the data, weights, and stance>","pillarRead":"<one sentence explaining which weighted pillars drove the call>","stanceRead":"<one sentence explaining how directional lean and risk appetite changed or constrained the call>","deskRead":"<2-3 sentences, first person, in ${trader.name}'s own voice and decision framework: your read on the setup, how much conviction to put behind the call and why (in the terms YOUR style cares about), and how it squares with your recent journal calls (continuity, extension, or a break — name it)>","pairRead":${pair ? `"<relative-value read: ${focus.symbol} vs ${pair.symbol}, the lean (which leg long/short), correlation/divergence to watch, and the key level on each leg>"` : '""'},"drivers":["<5-7 ranked key drivers, including top weighted pillars and stance impact>"],"bullCase":["<2-3 bullets>"],"bearCase":["<2-3 bullets>"],"levels":{"action":"<the single level that matters most today and why>","upside":"<upside target(s), or the level that confirms/extends the move for a rules-based read>","downside":"<downside target(s), or the level that flips or invalidates the setup>"},"gamePlan":"<2-3 sentences: concrete approach for ${focus.symbol} (and ${focus.futures} where relevant) given this bias and risk appetite>","invalidation":"<the specific price or condition that ends this thesis>","standAside":"<conditions under which the best trade today is NO trade>"}
-
-Every field in the schema is REQUIRED — never omit "deskRead". Keep string values tight so the full JSON always completes.
-Be specific — use actual numbers from the data. The sign of score must match bias. Conviction should reflect how aligned the weighted pillars are.
-Treat the pillar weights as a scoring model, not decoration: high-weight pillars must have more influence than low-weight pillars and the drivers must name the highest-weight/highest-impact inputs.
-Treat the desk stance as a constraint: directional lean may tilt the score, but you must push back if the weighted data disagrees; risk appetite must alter conviction, sizing language, and stand-aside conditions.
-Focus the levels, game plan, invalidation, watchpoints, drivers, bull case, bear case, and pillar read on ${focus.symbol} first. The index/breadth/VIX data is regime CONTEXT, not the subject of the call — every driver and bull/bear bullet must tie back to what it means for ${focus.symbol} specifically, not restate the index picture on its own. You can reference the broader index complex, but the trade expression should be built for ${focus.focusLabel}.
-The thesis must explicitly use the Internals regime: explain whether market breadth confirms or conflicts with price, what the trend state means in plain English, and whether the volatility structure supports risk-taking or argues for tighter risk.
-When session is PRE-MARKET, AFTER-HOURS, or CLOSED, explicitly account for the possibility that SPX/NDX/DJI reflect the last regular close while ES/NQ/YM futures are live. Weight ${focus.futures} more heavily when it diverges from ${focus.symbol}, and say that in timingNote.`;
 };
 
 /* ================================================================
@@ -1395,7 +1326,7 @@ const Freshness = ({ at, quality }) => {
 
 // Keep the one-second clock isolated from the 7k-line application tree. The root no longer rerenders
 // every active tab, chart and news row just to advance the header clock.
-const DeskClock = () => {
+const DeskClock = ({ compact = false }) => {
   const [clock, setClock] = useState(nyClock());
   const [session, setSession] = useState(marketSession());
   useEffect(() => {
@@ -1406,6 +1337,14 @@ const DeskClock = () => {
     }, 1000);
     return () => clearInterval(id);
   }, []);
+  if (compact) {
+    return (
+      <span className={`bd-session bd-session-${session.tone}`} title={`${session.label} · ${clock} ET`}>
+        <span className={`bd-dot ${session.tone === "live" ? "dot-live" : session.tone === "warn" ? "dot-warn" : "dot-off"}`} />
+        {session.label.replace(/^MARKET /, "").replace("AFTER-HOURS", "AFTER").replace("PRE-MARKET", "PRE")} {String(clock).slice(0, 5)}
+      </span>
+    );
+  }
   return (
     <>
       <span className="bd-clock">{clock}<span>ET</span></span>
@@ -1931,7 +1870,7 @@ const declutterYs = (targets, minGap, top, bottom) => {
   return out;
 };
 
-const LevelsLadder = ({ spx, label = "SPX", decimals, ohlc }) => {
+const LevelsLadder = ({ spx, label = "SPX", decimals, ohlc, onLevel = null }) => {
   const dec = decimals != null ? decimals : (ETF_INSTRUMENTS.has(label) ? 2 : 0);
   if (!spx || spx.spot == null) return <div style={{ color: C.muted, fontSize: 12 }}>No {label} levels in last sync.</div>;
   const rows = [
@@ -2044,6 +1983,13 @@ const LevelsLadder = ({ spx, label = "SPX", decimals, ohlc }) => {
           <text x={VALX} y={srValueYs[i]} textAnchor="end" fontSize="10.5" fill={colorOf(r.type)} fontFamily="JetBrains Mono, monospace">
             {fmtNum(r.v, dec)}
           </text>
+          {onLevel && (
+            <rect
+              className="lvl-hit" x={AX - 46} y={y(r.v) - 9} width={PR - AX + 46} height="18" rx="4" role="button" tabIndex={0}
+              aria-label={`${r.label} ${fmtNum(r.v, dec)}: alert, pin or ask`}
+              onClick={() => onLevel(r)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onLevel(r); } }}
+            />
+          )}
         </g>
       ))}
       <g>
@@ -2412,6 +2358,7 @@ const LevelMapCandles = ({ symbol, tickers, period = "d" }) => {
 
 const LevelMapCard = ({ defaultSymbol, storeKey, points, tickers, onArmAlert = null }) => {
   // Persisted per card so the chosen ticker + daily/weekly timeframe survive a refresh.
+  const openLevel = useLevelSheet();
   const [pref, setPref] = usePersistentState(`overwatch:lm:${storeKey || defaultSymbol}`, { sym: defaultSymbol, period: "d" });
   const active = pref.sym || defaultSymbol;
   // d = daily (live session), w = weekly (last completed week), h = hourly (last completed hour)
@@ -2458,7 +2405,7 @@ const LevelMapCard = ({ defaultSymbol, storeKey, points, tickers, onArmAlert = n
       }
     >
       <div className="lm-map-wrap">
-        <LevelsLadder spx={spxData} label={active} decimals={lmDecimals(active, tickers)} ohlc={ohlc} />
+        <LevelsLadder spx={spxData} label={active} decimals={lmDecimals(active, tickers)} ohlc={ohlc} onLevel={openLevel && ((r) => openLevel({ symbol: active, level: r.v, label: { res: "Resistance", sup: "Support", piv: "Pivot" }[r.type] }))} />
       </div>
       {/* Ticker picker + timeframe toggle live in a footer rather than the header, so they never
           compete with the candle strip + change badge for width when a split-view pane compacts the
@@ -2930,7 +2877,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
                 <div className="tk-body">
                   <div className="tk-left">
                     <div className="tk-name" title={t.name}>{t.name}</div>
-                    <div className="tk-price">{t._stale ? "—" : fmtNum(t.price, t.symbol === "US10Y" ? 3 : 2)}</div>
+                    <div className="tk-price">{t._stale ? "—" : <TickPrice value={t.price}>{fmtNum(t.price, t.symbol === "US10Y" ? 3 : 2)}</TickPrice>}</div>
                     <div className="tk-chg">
                       <span style={{ color: chgColor(t.change) }}>{t._stale ? "—" : fmtSigned(t.change)}</span>
                       <span style={{ color: chgColor(t.changePct) }}>{t._stale ? "—" : fmtSigned(t.changePct, 2, "%")}</span>
@@ -4864,7 +4811,8 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // archived thesis (newest-first) rather than an empty prompt, same unwrap as the Library's row click.
   const latestArchived = history.length ? (history[0]._type === "newsletter" ? (history[0]._thesis || history[0]) : history[0]) : null;
   const t = viewing || thesis.data || latestArchived;
-  const biasColor = t?.bias === "bullish" ? C.bull : t?.bias === "bearish" ? C.bear : C.brass;
+  const openLevel = useLevelSheet();
+  const biasColor = t?.bias === "bullish" ? C.bull : t?.bias === "bearish" ? C.bear : "#94A3B8";
   // Freshness of the displayed thesis. The card silently defaulting to the newest ARCHIVED thesis
   // used to impersonate "today" — no date anywhere, week-old levels beside a live options feed. Every
   // card now carries its generated-at stamp, and a fallback older than the current ET session gets an
@@ -5195,8 +5143,8 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
               )}
               <div className="th-summary">{t.summary}</div>
               {(t.deskRead || t.jackRead) && (
-                <div className="th-pairread th-jackread">
-                  <b><UserRound size={12} /> {displayPersonaName(t._personaName) || "Jack"}'s read</b>
+                <div className="th-pairread th-jackread" style={{ "--lead": (PERSONAS[t._persona] || PERSONAS.jack).color }}>
+                  <b><LeadMark id={t._persona} size={20} /> {displayPersonaName(t._personaName) || "Jack"}'s read</b>
                   <span>{t.deskRead || t.jackRead}</span>
                 </div>
               )}
@@ -5233,24 +5181,21 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
                 <ul className="case-list case-bear">{(t.bearCase || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
               </Card>
             </div>
-            <Card title="Levels that matter" icon={Crosshair} sub="Action level, targets up & down — the bell arms a price alert at that level">
+            <Card title="Levels that matter" icon={Crosshair} sub="Action level, targets up & down — tap one to set an alert, pin it or ask Jack">
               {(() => {
                 const alertSym = t.instrument || instrument;
                 const alertSpot = Number((market?.tickers || []).find((x) => x.symbol === alertSym)?.price);
                 const cell = (text, label, color) => {
                   const lv = parseLevelNear(text, Number.isFinite(alertSpot) ? alertSpot : 0);
+                  const tappable = openLevel && lv != null && !t._sample;
+                  const Cell = tappable ? "button" : "div";
                   return (
-                    <div className="metric">
+                    <Cell className={`metric${tappable ? " metric-tap" : ""}`} {...(tappable && { type: "button", title: `Alert, pin or ask about ${fmtNum(lv, 2)}`, onClick: () => openLevel({ symbol: alertSym, level: lv, label }) })}>
                       <span className="metric-k" style={{ color, display: "flex", alignItems: "center", gap: 5 }}>
-                        {label}
-                        {onArmAlert && lv != null && !t._sample && (
-                          <button className="btn btn-ghost btn-sm" style={{ padding: "1px 5px", lineHeight: 0 }} title={`Arm a ${alertSym} alert at ${fmtNum(lv, 2)}`} aria-label={`Arm a ${alertSym} alert at the ${label} level`} onClick={() => onArmAlert({ symbol: alertSym, level: lv, label: `thesis ${label.toLowerCase()}` })}>
-                            <Bell size={10} />
-                          </button>
-                        )}
+                        {label}{tappable && <Bell size={10} aria-hidden="true" />}
                       </span>
                       <span className="metric-note" style={{ color: "var(--text)", fontSize: 12.5 }}>{text || "—"}</span>
-                    </div>
+                    </Cell>
                   );
                 };
                 return (
@@ -5822,7 +5767,7 @@ const ResearchLab = ({ market, points, notify, auth, reports, setReports, viewin
       const trader = voicesOn ? (PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA]) : null;
       const data = await callDesk("research", "", {
         instrument: cfg.symbol, name: cfg.name, question: q, context,
-        personaName: trader?.name || "", personaWho: trader?.who || "",
+        personaName: trader?.name || "",
       }, token);
       const entry = { ...data, _id: uid(), _ts: Date.now(), _date: dateShort(), _time: stampNow(), _personaName: trader?.name || "" };
       setRun({ status: "ready", data: entry, error: null });
@@ -6114,7 +6059,7 @@ const ResearchArchiveTab = ({ auth, reports, setReports, onOpenReport }) => {
 // excluded), record, average aligned move (the "edge": the graded % move signed by the call's
 // direction), and the P/L of trades logged against that lead's calls — then reconciles recent
 // logged trades against the thesis that called them.
-const DeskLeadScoreboard = ({ archiveHistory }) => {
+const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
   const rows = useMemo(() => {
     const theses = archiveHistory.filter((e) => (!e._type || e._type === "thesis") && !e._sample);
     const byLead = new Map();
@@ -6182,6 +6127,7 @@ const DeskLeadScoreboard = ({ archiveHistory }) => {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <TrackRecordCard archive={archiveHistory} notify={notify} />
       <Card
         icon={Trophy}
         title="Desk-lead scoreboard"
@@ -6196,7 +6142,7 @@ const DeskLeadScoreboard = ({ archiveHistory }) => {
             <tbody>
               {rows.map((l) => (
                 <tr key={l.id}>
-                  <td className="sb-lead">{l.name}</td>
+                  <td className="sb-lead"><LeadMark id={l.id} size={20} /> {l.name}</td>
                   <td>{l.graded}<span className="sb-dim"> / {l.calls}</span></td>
                   <td>
                     <span className="sb-chip" style={{ color: C.bull }}>{l.hit}H</span>
@@ -6256,6 +6202,7 @@ const DeskLeadScoreboard = ({ archiveHistory }) => {
 };
 
 const ArchiveTab = ({
+  notify = null,
   archiveHistory,
   researchReports,
   setResearchReports,
@@ -6332,7 +6279,7 @@ const ArchiveTab = ({
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {libSeg}
 
-      {libTab === "scoreboard" && <DeskLeadScoreboard archiveHistory={archiveHistory} />}
+      {libTab === "scoreboard" && <DeskLeadScoreboard archiveHistory={archiveHistory} notify={notify} />}
 
       {libTab === "journal" && (
         <Card icon={Mail} title="Jack's Journal" sub="Market wraps delivered by the Overwatch automation — stored in the cloud">
@@ -6373,13 +6320,14 @@ const ArchiveTab = ({
         <div className="hist-list" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {filteredHistory.map((entry) => {
             const t = entry._type === "newsletter" ? entry._thesis : entry;
-            const biasColor = t?.bias === "bullish" ? C.bull : t?.bias === "bearish" ? C.bear : C.brass;
+            const biasColor = t?.bias === "bullish" ? C.bull : t?.bias === "bearish" ? C.bear : "#94A3B8";
             const isViewingThis = viewing?._id === entry._id;
             return (
               <div key={entry._id} className={`hist-row ${isViewingThis ? "viewing" : ""}`}>
                 <button className="hist-row-open" onClick={() => { setViewing(entry._type === "newsletter" ? entry._thesis || entry : entry); onGoThesis?.(); }} aria-label={`Open thesis: ${entry.headline || t?.headline || "archived thesis"}`}>
                   <span className="mono hist-date" style={{ fontSize: 10.5, color: C.muted, minWidth: 148, flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{archiveStamp(entry)}</span>
                   <span className="chip" style={{ flex: "none", fontSize: 10, color: C.muted, borderColor: "var(--border)" }}>Thesis</span>
+                  <LeadMark id={t?._persona} size={18} />
                   {entry._sample && <span className="chip" title="Illustrative example — sign in to build and save your own" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }}>Sample</span>}
                   <span className="chip" style={{ color: biasColor, borderColor: biasColor + "66", flex: "none", fontSize: 10 }}>{t?.bias || "—"}</span>
                   {entry._outcome && OUTCOME_META[entry._outcome.result] && (
@@ -6617,8 +6565,8 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
               const fades = PILLAR_KEYS.filter((k) => (tilt[k] || 0) <= -0.3).sort((a, b) => tilt[a] - tilt[b]);
               return (
                 <div key={id} style={{ border: "1px solid var(--line)", borderRadius: 10, background: "var(--panel2)", padding: "13px 14px", marginBottom: 10 }}>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 9, flexWrap: "wrap" }}>
-                    <b className="disp" style={{ fontSize: 14, letterSpacing: ".02em" }}>{p.name}</b>
+                  <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+                    <LeadMark id={id} size={28} /><b className="disp" style={{ fontSize: 14, letterSpacing: ".02em" }}>{p.name}</b>
                     <span className="mono" style={{ fontSize: 9.5, letterSpacing: ".1em", textTransform: "uppercase", color: C.brass }}>{TEAM_BIOS[id]?.role || ""}</span>
                   </div>
                   <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>{p.style}</div>
@@ -6810,12 +6758,42 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
   );
 };
 
+// Phones: everything that isn't "refresh" folds into one menu, so the header stays a single row.
+const HeaderMenu = ({ items, badge, hot }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") { setOpen(false); ref.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", off);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", off); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <span className="hdr-more" ref={ref}>
+      <button type="button" className="btn btn-ghost" aria-expanded={open} aria-label="More: alerts, search, notes, theme, settings" onClick={() => setOpen((o) => !o)}>
+        <Ellipsis size={18} />
+        {badge > 0 && <span className="hdr-badge" style={hot ? { background: C.bear } : undefined}>{badge}</span>}
+      </button>
+      {open && (
+        <span className="hdr-menu">
+          {items.map((it) => (
+            <button type="button" key={it.label} onClick={() => { setOpen(false); it.run(); }}><it.icon size={16} /> {it.label}{it.note ? <em>{it.note}</em> : null}</button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+};
+
 const Toasts = ({ items }) => (
   <div className="toasts" role="region" aria-label="Desk notifications" aria-live="polite" aria-atomic="false">
     {items.map((t) => (
       <div key={t.id} role={t.kind === "err" ? "alert" : "status"} className={`toast ${t.kind === "err" ? "t-err" : "t-ok"}`}>
         {t.kind === "err" ? <AlertTriangle size={15} color={C.bear} /> : <Check size={15} color={C.bull} />}
         <span>{t.msg}</span>
+        {t.undo && <button type="button" className="toast-undo" onClick={t.undo}>Undo</button>}
       </div>
     ))}
   </div>
@@ -7529,7 +7507,7 @@ const IDLE = { status: "idle", data: null, error: null, at: null };
 
 export default function Overwatch() {
   // Active tab — restored from storage so a refresh keeps the view you were on.
-  const [tab, setTab] = useState(() => { try { return safeTab(localStorage.getItem(TAB_KEY)); } catch { return "pulse"; } });
+  const [tab, setTab] = useState(() => { try { return FIRST_OPEN_TODAY ? "today" : safeTab(localStorage.getItem(TAB_KEY)); } catch { return "today"; } });
   // Scroll is a document-level value, so it used to survive tab switches — land on News from the
   // bottom of Market Pulse and you arrived mid-wire with the controls above the fold. Reset to the
   // top on every primary-tab change; skip the very first run so a reload keeps the browser's own
@@ -7657,7 +7635,7 @@ export default function Overwatch() {
   // just keeps them in sync with the rest of that same local snapshot.
   const applyLayout = useCallback((layout) => {
     if (!layout || typeof layout !== "object") return;
-    if (typeof layout.tab === "string") setTab(safeTab(layout.tab));
+    if (typeof layout.tab === "string" && !FIRST_OPEN_TODAY) setTab(safeTab(layout.tab));
     if (layout.splitTab === null || layout.splitTab === undefined) { /* leave as-is if omitted */ }
     if (typeof layout.splitTab === "string" && LAYOUT_TAB_IDS.includes(layout.splitTab)) setSplitTab(layout.splitTab);
     if (layout.splitTab === null) setSplitTab(null);
@@ -7921,16 +7899,17 @@ export default function Overwatch() {
       setArchiveHistory([]);
       setResearchReports([]);
       setResearchViewing(null);
-      setTab("pulse");
+      setTab("today");
       setSplitTab(null);
     }
     prevUserId.current = auth.userId;
   }, [auth.ready, auth.signedIn, auth.userId]);
 
-  const notify = useCallback((msg, kind = "ok") => {
+  const notify = useCallback((msg, kind = "ok", undo = null) => {
     const id = uid();
-    setToasts((t) => [...t, { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3400);
+    const drop = () => setToasts((t) => t.filter((x) => x.id !== id));
+    setToasts((t) => [...t, { id, msg, kind, undo: undo && (() => { undo(); drop(); }) }]);
+    setTimeout(drop, undo ? 6000 : 3400);
   }, []);
 
   /* data fetchers */
@@ -8088,7 +8067,7 @@ export default function Overwatch() {
   refreshStateRef.current = { market, news, points, syncAll };
 
   useEffect(() => {
-    if (!storageReady || tab !== "pulse") return;
+    if (!storageReady || (tab !== "pulse" && tab !== "today")) return;
     const maybeRefresh = () => {
       const { market: m, news: n, points: p, syncAll: run } = refreshStateRef.current;
       if (document.visibilityState !== "visible") return;
@@ -8402,8 +8381,8 @@ export default function Overwatch() {
       if (document.querySelector('[role="dialog"], .overlay')) return;
       const key = e.key;
       if (key === "/") { e.preventDefault(); setPaletteOpen(true); return; }
-      if (/^[1-5]$/.test(key)) {
-        const ids = ["pulse", "news", "calendar", "thesis", "archives"];
+      if (/^[1-6]$/.test(key)) {
+        const ids = ["today", "pulse", "news", "calendar", "thesis", "archives"];
         e.preventDefault();
         setTab(ids[Number(key) - 1]);
         return;
@@ -8511,8 +8490,9 @@ export default function Overwatch() {
     const ref = Number(t?.price);
     const dir = Number.isFinite(ref) ? (lv >= ref ? "above" : "below") : "above";
     try { if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission(); } catch { /* unsupported */ }
-    setAlerts((prev) => [...prev, { id: uid(), symbol: sym, level: lv, dir, label, armedAt: Date.now(), triggered: false }].slice(-40));
-    notify(`Alert armed: ${sym} ${dir} ${fmtNum(lv, 2)}${Number.isFinite(ref) ? "" : " — checks once a sync prices it"}`, "ok");
+    const id = uid();
+    setAlerts((prev) => [...prev, { id, symbol: sym, level: lv, dir, label, armedAt: Date.now(), triggered: false }].slice(-40));
+    notify(`Alert armed: ${sym} ${dir} ${fmtNum(lv, 2)}${Number.isFinite(ref) ? "" : " — checks once a sync prices it"}`, "ok", () => setAlerts((prev) => prev.filter((a) => a.id !== id)));
   }, [market.data, notify, setAlerts]);
   // Check every armed alert against each fresh market sync; fire once per alert.
   useEffect(() => {
@@ -8569,7 +8549,7 @@ export default function Overwatch() {
           lean: "auto",
           risk: "balanced",
           deskTools: DEFAULT_DESK_TOOLS,
-          layout: { tab: "pulse", splitTab: null, lightMode: false },
+          layout: { tab: "today", splitTab: null, lightMode: false },
         }, cloudRevisions.current.settings);
         cloudRevisions.current.settings = saved.revision;
       } catch (error) {
@@ -8619,7 +8599,7 @@ export default function Overwatch() {
     switch (a.action) {
       case "view": {
         const [area, sub] = String(a.view).split("-");
-        if (["pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
+        if (["today", "pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
         else if (area === "lab") { subView("thesis", { research: "research", algo: "algo", thesis: "synthesis" }[sub] || "synthesis"); setTab("thesis"); }
         else if (area === "library") { subView("library", { journal: "journal", theses: "archive", research: "researcharchive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
         else if (a.view === "alerts") setAlertsOpen(true);
@@ -8669,6 +8649,28 @@ export default function Overwatch() {
   };
   const onTalkAction = useCallback((a) => talkActionsRef.current?.(a), []);
 
+  // --- Today: the desk's current call, and everything hung off it ---
+  const call = currentCall(thesis.data, archiveHistory);
+  const callLeadId = PERSONAS[call?.thesis._persona] ? call.thesis._persona : "jack";
+  const callLeadName = displayPersonaName(call?.thesis._personaName) || PERSONAS[callLeadId].name;
+  const canBuild = !CLERK_ENABLED || auth.signedIn;
+  const todayEvents = (() => { const g = calendarEventGroups(points.data); return [...g.today, ...g.tomorrow, ...g.upcoming]; })();
+  const openThesisLab = (nav = setTab) => {
+    try { localStorage.setItem("overwatch:thesis:toolview", '"synthesis"'); } catch { /* storage blocked */ }
+    window.dispatchEvent(new CustomEvent(SUBVIEW_EVENT, { detail: { pane: "thesis", view: "synthesis" } }));
+    nav("thesis");
+  };
+  const openCall = (nav = setTab) => { setViewing(call && thesis.data?._id !== call.thesis._id ? call.thesis : null); openThesisLab(nav); };
+  const [briefing, setBriefing] = useState(null);
+  const openBriefing = () => {
+    primeBriefing(auth.getToken);
+    setBriefing(briefingFrom({ call, leadName: callLeadName, market: market.data, points: points.data, news: news.data, events: todayEvents, parseLevel: parseLevelNear }));
+  };
+  const closeBriefing = useCallback(() => setBriefing(null), []);
+  const [levelTarget, setLevelTarget] = useState(null);
+  const closeLevel = useCallback(() => setLevelTarget(null), []);
+  const pinLevel = (text) => talkActionsRef.current({ action: "note", text }) || notify("Pinned to the desk note", "ok");
+
   const promoHint = CLERK_ENABLED && auth.ready && !auth.signedIn && !promoHintOff ? (
     <div className="promo-hint">
       <button type="button" className="promo-hint-play" onClick={() => setPromoOpen(true)}>
@@ -8683,6 +8685,7 @@ export default function Overwatch() {
   // Library, screen the News, confirm event risk on the Calendar, then build the call last in the
   // Thesis Lab — the end of the workflow.
   const TABS = [
+    { id: "today", label: "Today", short: "Today", icon: Home, badge: null },
     { id: "pulse", label: "Market Pulse", short: "Pulse", icon: Activity, badge: (market.data?.tickers || []).filter((t) => !hiddenSymbols.has(t.symbol)).length || null },
     { id: "news", label: "News Intel", short: "News", icon: Newspaper, badge: news.data?.headlines?.length },
     { id: "calendar", label: "Calendar", short: "Cal", icon: CalendarDays, badge: calendarBadge },
@@ -8696,10 +8699,20 @@ export default function Overwatch() {
     // Per-tab boundary: a render throw in one tab (e.g. stale-shaped archive/thesis data) is contained
     // to that tab and shows a recoverable fallback, so the nav and every other tab stay usable instead
     // of the whole app white-screening. Keyed by id so switching tabs remounts a fresh boundary.
-    return <ErrorBoundary key={id} scope={id} compact>{renderTabInner(id, nav)}</ErrorBoundary>;
+    return <ErrorBoundary key={id} scope={id} compact><div className="tab-enter">{renderTabInner(id, nav)}</div></ErrorBoundary>;
   };
   const renderTabInner = (id, nav = setTab) => {
     switch (id) {
+      case "today":
+        return (
+          <TodayTab
+            call={call} leadId={callLeadId} leadName={callLeadName}
+            market={market} points={points.data} news={news.data} events={todayEvents} parseLevel={parseLevelNear}
+            alerts={alerts} session={marketSession().label} onGo={nav}
+            onOpenThesis={() => openCall(nav)} onBuild={canBuild ? () => openThesisLab(nav) : null}
+            onRefresh={syncAll} onAlerts={() => setAlertsOpen(true)} onBriefing={openBriefing}
+          />
+        );
       case "pulse":
         return <PulseTab market={market} points={points.data} pointsState={points} news={news.data} vixHint={points.data?.vix?.structure} hiddenSymbols={hiddenSymbols} watchlist={watchlist} setWatchlist={setWatchlist} onRefresh={syncAll} onRefreshMarket={refreshMarket} onArmAlert={armAlert} onGoThesis={() => nav("thesis")} morningDiff={morningDiff} onDismissDiff={() => setMorningDiff(null)} />;
       case "news":
@@ -8732,6 +8745,7 @@ export default function Overwatch() {
       case "archives":
         return (
           <ArchiveTab
+            notify={notify}
             archiveHistory={effectiveArchiveHistory}
             researchReports={effectiveResearchReports}
             setResearchReports={setResearchReports}
@@ -8793,16 +8807,17 @@ export default function Overwatch() {
             </svg>
           </div>
           <div>
-            <div className="bd-title">OVERWATCH <em>//</em> DAILY BIAS DESK</div>
+            <div className="bd-title">OVERWATCH<span className="bd-title-rest"> <em>//</em> DAILY BIAS DESK</span></div>
             <div className="bd-sub">{dateShort()} · Overwatch Intelligence</div>
           </div>
           {/* Below 760px the avatar renders here, on the title's own row, right-aligned — so it sits
               directly above the settings button (which stays in the row below) instead of competing
               for space with the clock/session/sync/theme cluster and getting wrapped onto its own line. */}
+          {winW <= 760 && <DeskClock compact />}
           {winW <= 760 && CLERK_ENABLED && <span className="bd-logo-avatar"><AuthControl /></span>}
         </div>
         <div className="bd-hright">
-          <DeskClock />
+          {winW > 760 && <DeskClock />}
           {/* Desktop gets an explicit labeled Refresh button — the icon-only bolt didn't read as
               "refresh the data" on a wide screen with room to spare. Mobile keeps the compact bolt. */}
           <button className={`btn btn-sync-icon${winW > 760 ? " btn-sync-labeled" : ""}`} onClick={syncAll} disabled={anyLoading} title={anyLoading ? "Syncing…" : "Refresh all live desk data"} aria-label={anyLoading ? "Syncing…" : "Refresh all live desk data"}>
@@ -8811,6 +8826,18 @@ export default function Overwatch() {
           </button>
           {/* Phones get the raised mic in the bottom nav instead. */}
           {winW > 760 && <HeaderTalkButton />}
+          {winW <= 760 ? (
+            <HeaderMenu
+              badge={hitCount || armedCount} hot={hitCount > 0}
+              items={[
+                { label: "Price alerts", icon: Bell, note: hitCount ? `${hitCount} hit` : armedCount || "", run: () => setAlertsOpen(true) },
+                { label: "Search the desk", icon: Search, run: () => setPaletteOpen(true) },
+                { label: "Desk notes", icon: NotebookPen, note: pinnedNoteLines.size || "", run: () => setNotesOpen(true) },
+                { label: lightMode ? "Dark mode" : "Light mode", icon: lightMode ? Moon : Sun, run: () => setLightMode((m) => !m) },
+                { label: "Settings", icon: Settings, run: () => setSettingsOpen(true) },
+              ]}
+            />
+          ) : (<>
           <button className="btn btn-ghost" onClick={() => setAlertsOpen(true)} title="Price alerts — arm levels and get paged when price crosses" aria-label="Price alerts" style={{ position: "relative" }}>
             <Bell size={16} />
             {(armedCount > 0 || hitCount > 0) && (
@@ -8828,6 +8855,7 @@ export default function Overwatch() {
             {lightMode ? <Moon size={16} /> : <Sun size={16} />}
           </button>
           <button className="btn btn-ghost" onClick={() => setSettingsOpen(true)} title="Desk settings"><Settings size={16} /></button>
+          </>)}
           {winW > 760 && CLERK_ENABLED && <AuthControl />}
         </div>
       </header>
@@ -8850,6 +8878,7 @@ export default function Overwatch() {
           )}
         </nav>
       )}
+      {tab !== "today" || splitOn ? <BiasStrip call={call} onOpen={() => openCall()} onBuild={canBuild && storageReady ? () => openThesisLab() : null} /> : null}
       </div>
 
       {/* Portaled to document.body on purpose, and it must stay that way. A position:fixed element is
@@ -8861,8 +8890,8 @@ export default function Overwatch() {
           tests/layout-safety.test.js. */}
       {typeof document !== "undefined" && createPortal(
         <div className={`bd-bottom-nav${lightMode ? " light" : ""}`} aria-label="Mobile desk navigation">
-          {/* Pulse · News · Cal · [mic] · Lab · Library — the mic sits dead centre, raised, in reach
-              of a thumb. Two equal halves keep it centred despite the 3/2 split. */}
+          {/* Today · Pulse · News · [mic] · Cal · Lab · Library — the mic sits dead centre, raised, in
+              reach of a thumb. */}
           <div className="bd-bottom-nav-inner">
             {[TABS.slice(0, 3), TABS.slice(3)].map((group, gi) => (
               <React.Fragment key={gi}>
@@ -8884,6 +8913,7 @@ export default function Overwatch() {
       )}
 
       {promoHint}
+      <LevelProvider value={setLevelTarget}>
       {splitOn ? (
         <main className="bd-main bd-main-split">
           <section className="split-pane">
@@ -8902,6 +8932,7 @@ export default function Overwatch() {
       ) : (
         <main className="bd-main">{renderTab(tab, setTab)}</main>
       )}
+      </LevelProvider>
 
       {/* Hidden in split view: the fixed-height split panes fill the viewport under the header, and a
           footer here would add page height, reintroducing the scroll that tucks the pane nav bars
@@ -8930,6 +8961,8 @@ export default function Overwatch() {
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
       <PromoModal open={promoOpen} onClose={closePromo} />
+      <LevelSheet target={levelTarget} onClose={closeLevel} lightMode={lightMode} price={(market.data?.tickers || []).find((x) => x.symbol === levelTarget?.symbol)?.price} onArm={armAlert} onPin={pinLevel} />
+      <BriefingPlayer open={Boolean(briefing)} briefing={briefing} onClose={closeBriefing} getToken={auth.getToken} lightMode={lightMode} />
       <DeskTalk auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} onAction={onTalkAction} lightMode={lightMode} />
       <SettingsDrawer
         open={settingsOpen} onClose={() => setSettingsOpen(false)}
