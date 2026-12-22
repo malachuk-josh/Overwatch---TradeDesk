@@ -42,6 +42,14 @@ describe("todayLevels", () => {
     expect(todayLevels(thesis({ levels: { upside: "prior high" } }), tickers, pts, parse)).toMatchObject({ symbol: "SPX", source: "pivots" });
     expect(todayLevels(null, [], null, parse)).toBeNull();
   });
+  it("shows a picked instrument's own levels, never the call's under another name", () => {
+    const t = thesis({ levels: { upside: "606" } });
+    const board = [...tickers, { symbol: "QQQ", price: 528 }];
+    const levels = { pivot: 526, resistances: [531], supports: [522] };
+    expect(todayLevels(t, board, null, parse, { symbol: "QQQ", levels })).toMatchObject({ symbol: "QQQ", spot: 528, source: "pivots", rows: [{ level: 531 }, { level: 526 }, { level: 522 }] });
+    expect(todayLevels(t, board, { spx: { pivot: 6000 } }, parse, { symbol: "QQQ", levels: null })).toBeNull();
+    expect(todayLevels(t, board, null, parse, { symbol: "SPY", levels: null })).toMatchObject({ source: "thesis" });
+  });
 });
 
 describe("buildBriefing", () => {

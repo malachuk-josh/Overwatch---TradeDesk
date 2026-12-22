@@ -8708,7 +8708,7 @@ export default function Overwatch() {
           <TodayTab
             call={call} leadId={callLeadId} leadName={callLeadName}
             market={market} points={points.data} news={news.data} events={todayEvents} parseLevel={parseLevelNear}
-            alerts={alerts} session={marketSession().label} onGo={nav}
+            alerts={alerts} session={marketSession().label} fetchLevels={fetchLevelsCached} onGo={nav}
             onOpenThesis={() => openCall(nav)} onBuild={canBuild ? () => openThesisLab(nav) : null}
             onRefresh={syncAll} onAlerts={() => setAlertsOpen(true)} onBriefing={openBriefing}
           />

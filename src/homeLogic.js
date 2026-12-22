@@ -55,11 +55,12 @@ export function countdown(mins) {
 
 /**
  * Levels for the Today screen: the thesis's own when they parse to prices in the instrument's scale,
- * otherwise the nearest pivot map levels. `parse` is App's parseLevelNear.
+ * otherwise the nearest pivot map levels. `parse` is App's parseLevelNear. `pick` is an instrument the
+ * trader chose instead of the call's ({ symbol, levels }): its own pivots, unless the call is on it.
  */
-export function todayLevels(thesis, tickers = [], points = null, parse = () => null) {
+export function todayLevels(thesis, tickers = [], points = null, parse = () => null, pick = null) {
   const spotOf = (s) => Number(tickers.find((x) => x.symbol === s && !x._stale)?.price);
-  if (thesis) {
+  if (thesis && (!pick || pick.symbol === (thesis.instrument || "SPX"))) {
     const symbol = thesis.instrument || "SPX";
     const spot = spotOf(symbol);
     if (spot > 0) {
@@ -69,11 +70,12 @@ export function todayLevels(thesis, tickers = [], points = null, parse = () => n
       if (rows.length) return { symbol, spot, source: "thesis", rows };
     }
   }
-  const lv = points?.spx;
-  const spot = spotOf("SPX") || Number(lv?.spot);
+  const symbol = pick?.symbol || "SPX";
+  const lv = points?.[symbol.toLowerCase()] || pick?.levels;
+  const spot = spotOf(symbol) || Number(lv?.spot);
   const rows = [["Resistance", lv?.resistances?.[0]], ["Pivot", lv?.pivot], ["Support", lv?.supports?.[0]]]
     .filter(([, v]) => isNum(v) && Number(v) > 0).map(([label, level]) => ({ label, level: Number(level) }));
-  return rows.length && spot > 0 ? { symbol: "SPX", spot, source: "pivots", rows } : null;
+  return rows.length && spot > 0 ? { symbol, spot, source: "pivots", rows } : null;
 }
 
 const px = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: Number(v) >= 1000 ? 0 : 2 });
