@@ -64,6 +64,12 @@ labelled "last call" and never tinted, and samples never count. Price levels ope
 pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. Blue means "you can
 press this": show state and direction with other colours.
 
+### Nav badges mean "new since you last looked"
+
+A tab's badge counts items that arrived since the tab was last open (`useUnseen` in `App.jsx`,
+`src/unseen.js`), and opening the tab clears it. News counts headlines, Calendar counts events and
+the Library counts Jack's Journal letters. Never show a total there.
+
 ### Thesis Lab layout
 
 The Lab opens on Thesis (then Research, Algo). With a thesis on screen the setup folds to a one-line
