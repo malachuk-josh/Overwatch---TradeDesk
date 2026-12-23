@@ -3537,7 +3537,7 @@ const callResearch = async ({ prompt, timeoutMs }) => {
       // Sonnet is the fast-but-capable tier the desk wants for a web-fanning tool. Overridable.
       model: process.env.ANTHROPIC_RESEARCH_MODEL || "claude-sonnet-5",
       // Output cap must cover between-search narration + the full JSON brief. 3500 proved too tight
-      // for the wordier personas (Ghost of Jesse hit it and the JSON truncated mid-array, killing
+      // for the wordier personas (Uncle Jesse hit it and the JSON truncated mid-array, killing
       // the run at the parse step after all tokens were already billed). 8000 leaves ample headroom.
       max_tokens: 8000,
       system: RESEARCH_SYSTEM(dateLine()),
@@ -4112,7 +4112,7 @@ export const THESIS_PERSONAS = Object.freeze({
     tilt: { technicals: 0.1, macro: 0.5, sentiment: -0.3, positioning: 0.6, eventRisk: 0 },
   }),
   jesse: Object.freeze({
-    name: "Ghost of Jesse",
+    name: "Uncle Jesse",
     lens: "Price, volume and trend over narrative; patience until the tape confirms — read through a century-plus of repeating cycles.",
     voice: "Tape-reader cadence from another era, plainspoken and patient, with price confirmation carrying the conclusion; may dryly note he's seen this crowd behavior before under a different ticker.",
     tilt: { technicals: 0.8, macro: -0.3, sentiment: 0.1, positioning: -0.2, eventRisk: -0.2 },

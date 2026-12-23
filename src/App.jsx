@@ -1061,9 +1061,9 @@ TIMING NOTE: ${timing.timingNote || ""}`;
 const DEFAULT_PERSONA = "jack";
 
 // Stored theses/briefs carry the persona name they were generated under, so a rename would surface
-// retired names forever (entries from before "Uncle Jesse" became the Ghost of Jesse). Map legacy
+// retired names forever (entries from while "Uncle Jesse" was called the Ghost of Jesse). Map legacy
 // names at display time; stored data is left untouched.
-const LEGACY_PERSONA_NAMES = { "Uncle Jesse": "Ghost of Jesse" };
+const LEGACY_PERSONA_NAMES = { "Ghost of Jesse": "Uncle Jesse" };
 const displayPersonaName = (name) => (name && LEGACY_PERSONA_NAMES[name]) || name;
 
 
@@ -1133,7 +1133,7 @@ const SAMPLE_ARCHIVE = [
     invalidation: "The first clean break of the higher-low structure with volume ends the trend-following case.",
     standAside: "If the tape goes parabolic without any pause or pullback, that's not a reason to chase harder — it's a reason to tighten risk, not add it.",
     _instrument: "NVDA", _weights: { technicals: 40, macro: 15, sentiment: 15, positioning: 15, eventRisk: 15 },
-    _lean: "bull", _risk: "aggressive", _notes: "", _persona: "jesse", _personaName: "Ghost of Jesse",
+    _lean: "bull", _risk: "aggressive", _notes: "", _persona: "jesse", _personaName: "Uncle Jesse",
   },
 ];
 

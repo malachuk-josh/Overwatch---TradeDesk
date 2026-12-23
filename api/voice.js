@@ -174,7 +174,7 @@ export const supportsFallbacks = (model) => /^claude-(opus-5|fable-5|sonnet-5-5)
 
 /* --------------------------------- prompts --------------------------------- */
 
-const DESK_ROSTER = "Jack runs the desk; the others are the Ghost of Jesse, Cousin Mike, Coach Paul and Professor Lou.";
+const DESK_ROSTER = "Jack runs the desk; the others are Uncle Jesse, Cousin Mike, Coach Paul and Professor Lou.";
 
 /** The system prompt for one desk lead in a spoken conversation. Stable per lead, so it caches. */
 export function leadSystemPrompt(lead) {

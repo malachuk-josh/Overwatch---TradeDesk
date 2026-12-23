@@ -129,7 +129,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `ANTHROPIC_VOICE_MODEL` | Voice desk model (default `claude-sonnet-5-5`; falls back to Haiku 4.5 if rejected) |
 | `ELEVENLABS_API_KEY` | Desk lead voices (optional — the browser's own voice is used without it, which iPhone home-screen apps can't play). Alone, it auto-picks a voice per lead |
 | `ELEVENLABS_VOICE_JACK` | Jack's ElevenLabs voice id |
-| `ELEVENLABS_VOICE_JESSE` | Ghost of Jesse's voice id |
+| `ELEVENLABS_VOICE_JESSE` | Uncle Jesse's voice id |
 | `ELEVENLABS_VOICE_MIKE` | Cousin Mike's voice id |
 | `ELEVENLABS_VOICE_PAUL` | Coach Paul's voice id |
 | `ELEVENLABS_VOICE_LOU` | Professor Lou's voice id |

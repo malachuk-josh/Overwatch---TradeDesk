@@ -79,7 +79,7 @@ export const DESK_TOOLS = Object.freeze([
     input_schema: {
       type: "object",
       properties: {
-        lead: { type: "string", enum: ["jack", "jesse", "mike", "ptj", "connors"], description: "jack = Jack, jesse = Ghost of Jesse, mike = Cousin Mike, ptj = Coach Paul, connors = Professor Lou" },
+        lead: { type: "string", enum: ["jack", "jesse", "mike", "ptj", "connors"], description: "jack = Jack, jesse = Uncle Jesse, mike = Cousin Mike, ptj = Coach Paul, connors = Professor Lou" },
         question: { type: "string", description: "What the trader wants from them, in the trader's terms" },
       },
       required: ["lead"],
