@@ -138,6 +138,8 @@ const DEFAULT_WATCHLIST = [
   // SPCX is SpaceX Class A common stock on Nasdaq (listed June 12, 2026). The ticker was reused;
   // quotes before that date are a different security. This is the listed share, not a private mark.
   { symbol: "SPCX", name: "SpaceX Class A", off: true, cat: "AI Infra" },
+  // ANT is Anthropic Class A common stock on Nasdaq (listed November 19, 2026).
+  { symbol: "ANT", name: "Anthropic Class A", off: true, cat: "AI Infra" },
   // Healthcare infrastructure basket — hospitals, distributors, diagnostics, devices, health REITs
   // and health-tech. Live-quoted, shipped hidden by default under the "Healthcare" subcategory.
   { symbol: "UNH", name: "UnitedHealth Group", off: true, cat: "Healthcare" },
@@ -402,18 +404,26 @@ const INSTRUMENT_GROUPS = [
 const THESIS_INSTRUMENT_SYMBOLS = new Set(THESIS_INSTRUMENTS.map((it) => it.symbol));
 // The Lab builds on tradable instruments, so a cash index stands for its ETF.
 const LAB_FOR_INDEX = { SPX: "SPY", NDX: "QQQ", DJI: "DIA", RUT: "IWM" };
+// The Lab can build on any stock, ETF or index future. These board symbols are context reads (cash
+// indexes, volatility, rates, the dollar, commodities, crypto) that the pillars don't describe.
+const NOT_BUILDABLE = new Set(["SPX", "NDX", "DJI", "RUT", "VIX", "DXY", "US10Y", "US02Y", "GC", "CL", "HG", "BTC", "ETH"]);
+const canBuildOn = (symbol) => /^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol || "") && !NOT_BUILDABLE.has(symbol);
+// Company names for tickers that arrive with the live "hot today" feed, so pickers can label them.
+const FEED_NAMES = new Map();
 const thesisInstrumentConfig = (symbol = DEFAULT_THESIS_INSTRUMENT) => {
   const known = THESIS_INSTRUMENTS.find((item) => item.symbol === symbol);
   if (known) return known;
   // Any other live-quoted watchlist symbol (e.g. Research Lab picks from a basket outside the core
   // Thesis Lab set) — synthesize a minimal config rather than silently falling back to SPY.
   const wl = DEFAULT_WATCHLIST.find((item) => item.symbol === symbol);
-  if (wl) return { symbol: wl.symbol, label: wl.symbol, name: wl.name, futures: null, pointsKey: null, focusLabel: wl.symbol, group: "stock" };
+  if (wl || canBuildOn(symbol)) return { symbol, label: symbol, name: wl?.name || FEED_NAMES.get(symbol) || symbol, futures: null, pointsKey: null, focusLabel: symbol, group: "stock" };
   return THESIS_INSTRUMENTS[0];
 };
 
 // Single-stock focuses (Mag 7) aren't on the Market Pulse watchlist, but their live prices are
 // still fetched so the Thesis Lab tools can auto-price them like the ETFs/futures.
+// The Today levels picker lists every basket name, grouped the way Settings groups them.
+const LEVEL_BASKETS = WATCHLIST_CATEGORIES.map((cat) => ({ label: cat, symbols: DEFAULT_WATCHLIST.filter((it) => it.cat === cat).map((it) => it.symbol) }));
 const THESIS_STOCK_TICKERS = THESIS_INSTRUMENTS.filter((i) => i.group === "stock").map((i) => ({ symbol: i.symbol, name: i.name }));
 const THESIS_STOCK_SET = new Set(THESIS_STOCK_TICKERS.map((i) => i.symbol));
 
@@ -421,7 +431,7 @@ const THESIS_STOCK_SET = new Set(THESIS_STOCK_TICKERS.map((i) => i.symbol));
 // `exclude` omits one symbol (e.g. the other options-calculator leg) from the list. `includeWatchlist`
 // appends the named watchlist baskets (AI Infra, Healthcare, ...) as further optgroups, for tools
 // (Research Lab) that can run on any live-quoted symbol, not just the Thesis Lab's tradable set.
-const InstrumentSelect = ({ value, onChange, className = "bd-in", style, noneLabel, exclude, includeWatchlist = false, id, ariaLabel = "Instrument", describedBy }) => (
+const InstrumentSelect = ({ value, onChange, className = "bd-in", style, noneLabel, exclude, includeWatchlist = false, hot = null, id, ariaLabel = "Instrument", describedBy }) => (
   <select
     id={id}
     className={className}
@@ -432,6 +442,13 @@ const InstrumentSelect = ({ value, onChange, className = "bd-in", style, noneLab
     aria-describedby={describedBy}
   >
     {noneLabel && <option value="">{noneLabel}</option>}
+    {/* A ticker that is no longer in any list below (yesterday's hot name) still shows as chosen. */}
+    {value && !THESIS_INSTRUMENT_SYMBOLS.has(value) && !DEFAULT_WATCHLIST.some((it) => it.symbol === value && (includeWatchlist || !hot)) && !(hot || []).some((h) => h.symbol === value) && <option value={value}>{value}</option>}
+    {hot?.length > 0 && (
+      <optgroup label="Hot today — most traded">
+        {hot.filter((h) => canBuildOn(h.symbol) && h.symbol !== exclude).map((h) => <option key={h.symbol} value={h.symbol}>{h.symbol} — {h.name}</option>)}
+      </optgroup>
+    )}
     {INSTRUMENT_GROUPS.map((g) => {
       const items = THESIS_INSTRUMENTS.filter((it) => it.group === g.group && it.symbol !== exclude);
       if (!items.length) return null;
@@ -4636,7 +4653,7 @@ const strikeStep = (S) => (S >= 2000 ? 25 : S >= 1000 ? 10 : S >= 100 ? 5 : 1);
 
 // Three choices (call or put, strike, expiry) answer "what does it cost and where does it pay".
 // The model's own inputs and the full Greeks sit behind Advanced; every one is still editable.
-const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = false, onFeedToggle = null, symbol = null, onPickTicker = null, pickExclude = null, thesis = null }) => {
+const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = false, onFeedToggle = null, symbol = null, onPickTicker = null, pickExclude = null, thesis = null, hot = null }) => {
   const [open, setOpen] = usePersistentState("overwatch:thesis:pricer:open", false);
   const [advanced, setAdvanced] = useState(false);
   const { S, sigma, r, q, days, T } = resolveEnv(env, live);
@@ -4689,7 +4706,7 @@ const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = f
       {open && (
         <div className="op">
           <div className="op-pick">
-            {onPickTicker && <InstrumentSelect value={symbol} onChange={onPickTicker} exclude={pickExclude} ariaLabel="Option pricer ticker" />}
+            {onPickTicker && <InstrumentSelect value={symbol} onChange={onPickTicker} exclude={pickExclude} includeWatchlist hot={hot} ariaLabel="Option pricer ticker" />}
             <div className="seg">
               {["call", "put"].map((ty) => (
                 <button key={ty} className={opt.type === ty ? "on" : ""} aria-pressed={opt.type === ty} onClick={() => setOpt("type", ty)}>{ty === "call" ? "Call · up" : "Put · down"}</button>
@@ -4990,11 +5007,11 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
         >
           <div className="tb">
             <div className="ti-col">
-              <span className="lab-label">Instrument<InfoTip text={`The thesis is built for ${activeInstrument.name}${activeInstrument.futures !== activeInstrument.symbol ? `; ${activeInstrument.futures} is the ${activeInstrument.group === "stock" ? "index-hedge" : "live-execution"} proxy` : ""}. The instrument sets the levels, not the pillar scores.`} /></span>
-              <InstrumentSelect value={instrument} onChange={setInstrument} ariaLabel="Primary thesis instrument" />
+              <span className="lab-label">Instrument<InfoTip text={`The thesis is built for ${activeInstrument.name}${activeInstrument.futures && activeInstrument.futures !== activeInstrument.symbol ? `; ${activeInstrument.futures} is the ${activeInstrument.group === "stock" ? "index-hedge" : "live-execution"} proxy` : ""}. The instrument sets the levels, not the pillar scores.`} /></span>
+              <InstrumentSelect value={instrument} onChange={setInstrument} includeWatchlist hot={market?.hot} ariaLabel="Primary thesis instrument" />
               <div className="ti-chips">
                 <span className="ti-chip"><span className="k">target</span> {activeInstrument.symbol}</span>
-                {activeInstrument.futures !== activeInstrument.symbol && (
+                {activeInstrument.futures && activeInstrument.futures !== activeInstrument.symbol && (
                   <span className="ti-chip"><span className="k">{activeInstrument.group === "stock" ? "hedge" : "exec"}</span> {activeInstrument.futures}</span>
                 )}
                 {activeInstrument.group === "stock" && <span className="ti-chip"><span className="k">off-grid</span> single stock</span>}
@@ -5041,7 +5058,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
               {secShown ? (
                 <div className="lab-field">
                   <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>Compare against<button className="ti-x" title="Remove the second instrument" aria-label="Remove the second instrument" onClick={() => { setSecondary(""); setSecShown(false); }}>✕</button></span>
-                  <InstrumentSelect value={secondary === instrument ? "" : secondary} onChange={setSecondary} noneLabel="None — single-instrument thesis" exclude={instrument} ariaLabel="Optional paired instrument" />
+                  <InstrumentSelect value={secondary === instrument ? "" : secondary} onChange={setSecondary} noneLabel="None — single-instrument thesis" exclude={instrument} includeWatchlist hot={market?.hot} ariaLabel="Optional paired instrument" />
                 </div>
               ) : (
                 <button className="ti-add" onClick={() => setSecShown(true)}>+ Compare against a second instrument</button>
@@ -5083,7 +5100,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
         <OptionsCalculator
           env={deskTools.env} setEnv={setEnv} opt={deskTools.options} setOpt={setOpt} onReset={resetOptionsCalc}
           live={live} feedOn={feedActive} onFeedToggle={setFeedCombined}
-          symbol={instrument} onPickTicker={setInstrument} pickExclude={secondary} thesis={t}
+          symbol={instrument} onPickTicker={setInstrument} pickExclude={secondary} thesis={t} hot={market?.hot}
         />
       </div>
 
@@ -7557,6 +7574,7 @@ export default function Overwatch() {
   const [deskTools, setDeskTools] = useState(DEFAULT_DESK_TOOLS);
 
   const [market, setMarket] = useState(IDLE);
+  for (const h of market.data?.hot || []) FEED_NAMES.set(h.symbol, h.name);
   const [news, setNews] = useState(IDLE);
   const [points, setPoints] = useState(IDLE);
   const [thesis, setThesis] = useState(IDLE);
@@ -8098,6 +8116,18 @@ export default function Overwatch() {
   // Keep the latest live state in a ref so the auto-refresh loop below can read it without listing
   // every field as an effect dependency (which used to tear down and rebuild the interval + listeners
   // on every sync and every watchlist edit, and could fire an extra fetch when the watchlist changed).
+  // A name picked for the Lab that the board isn't quoting yet gets priced now, not at the next
+  // two-minute refresh. Each selection is asked for once, so a symbol with no quote can't loop.
+  const quoteAsked = useRef("");
+  useEffect(() => {
+    const key = `${instrument}|${secondary}`;
+    if (market.status !== "ready" || quoteAsked.current === key) return;
+    if ([instrument, secondary].every((s) => !s || market.data.tickers?.some((t) => t.symbol === s))) return;
+    quoteAsked.current = key;
+    refreshMarket();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [instrument, secondary, market.status]);
+
   const refreshStateRef = useRef(null);
   refreshStateRef.current = { market, news, points, syncAll };
 
@@ -8346,7 +8376,7 @@ export default function Overwatch() {
         timingNote: timing.timingNote,
         _date: dateShort(),
         _dateKey: etDateKey(),
-        _spotAtGen: focusSpot || null,
+        _spotAtGen: focusSpot || focusLevels?.spot || null,
         _time: timing.generatedAtShort || stampNow(),
         _ts: Date.now(),
         _generatedAt: timing.generatedAt,
@@ -8531,7 +8561,7 @@ export default function Overwatch() {
       nav: {
         tab,
         instrument,
-        instruments: THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })),
+        instruments: [...THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })), ...(market.data?.hot || []).filter((h) => canBuildOn(h.symbol) && !THESIS_INSTRUMENT_SYMBOLS.has(h.symbol)).map((h) => ({ s: h.symbol, n: h.name }))],
         theses: savedTheses.map((e) => {
           const x = e._type === "newsletter" ? e._thesis || e : e;
           return { id: e._id, date: archiveStamp(e), by: displayPersonaName(e._personaName) || "Jack", inst: x.instrument || "SPX", bias: x.bias, headline: String(e.headline || x.headline || "").slice(0, 110), ...(e._sample ? { sample: true } : {}) };
@@ -8704,7 +8734,7 @@ export default function Overwatch() {
         break;
       }
       case "instrument":
-        if (THESIS_INSTRUMENT_SYMBOLS.has(a.symbol)) { setInstrument(a.symbol); subView("thesis", "synthesis"); setTab("thesis"); }
+        if (canBuildOn(a.symbol)) { setInstrument(a.symbol); subView("thesis", "synthesis"); setTab("thesis"); }
         break;
       case "thesis": {
         const e = archiveHistory.find((x) => x._id === a.id);
@@ -8731,7 +8761,7 @@ export default function Overwatch() {
         syncAll();
         break;
       case "build":
-        if (a.symbol && THESIS_INSTRUMENT_SYMBOLS.has(a.symbol)) setInstrument(a.symbol);
+        if (canBuildOn(a.symbol)) setInstrument(a.symbol);
         subView("thesis", "synthesis");
         setTab("thesis");
         setBuildTick((n) => n + 1);
@@ -8807,7 +8837,8 @@ export default function Overwatch() {
             alerts={alerts} session={marketSession().label} fetchLevels={fetchLevelsCached} onGo={nav}
             onOpenThesis={() => openCall(nav)} onBuild={canBuild ? () => openThesisLab(nav) : null}
             onRefresh={syncAll} onAlerts={() => setAlertsOpen(true)} onBriefing={openBriefing}
-            onPickInstrument={(s) => { const lab = LAB_FOR_INDEX[s] || s; if (THESIS_INSTRUMENT_SYMBOLS.has(lab)) setInstrument(lab); }}
+            onPickInstrument={(s) => { const lab = LAB_FOR_INDEX[s] || s; if (canBuildOn(lab)) setInstrument(lab); }}
+            hot={market.data?.hot} baskets={LEVEL_BASKETS}
           />
         );
       case "pulse":

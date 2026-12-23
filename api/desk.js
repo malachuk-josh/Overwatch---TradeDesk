@@ -428,6 +428,41 @@ const readThroughFeed = async (key, load) => {
   }
 };
 
+// The names in play today: the most-traded large US stocks, from the scanner. Refreshed every five
+// minutes; a failed refresh keeps the last list, and an empty list is a valid answer.
+let hotCache = { at: 0, value: [] };
+const fetchHotStocks = async () => {
+  if (Date.now() - hotCache.at < 5 * 60_000) return hotCache.value;
+  try {
+    const response = await fetch("https://scanner.tradingview.com/america/scan", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (compatible; OverwatchDesk/1.0)" },
+      body: JSON.stringify({
+        filter: [
+          { left: "market_cap_basic", operation: "greater", right: 10_000_000_000 },
+          { left: "type", operation: "equal", right: "stock" },
+          { left: "is_primary", operation: "equal", right: true },
+        ],
+        columns: ["name", "description", "close", "change"],
+        sort: { sortBy: "Value.Traded", sortOrder: "desc" },
+        range: [0, 12],
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error(`Hot-stock scanner returned ${response.status}`);
+    const payload = await response.json();
+    const value = (payload.data || []).flatMap((row) => {
+      const [symbol, name, price, changePct] = row?.d || [];
+      if (typeof symbol !== "string" || !SYMBOL_RE.test(symbol) || !Number.isFinite(price)) return [];
+      return [{ symbol, name: boundedString(name, 48, symbol) || symbol, price: round(price, 2), changePct: Number.isFinite(changePct) ? round(changePct, 2) : null }];
+    });
+    if (value.length) hotCache = { at: Date.now(), value };
+  } catch (error) {
+    console.error("hot-stock feed failed; keeping the last list:", error?.message);
+  }
+  return hotCache.value;
+};
+
 const fetchScanRows = async () => {
   const tickers = [...Object.values(SYMBOLS), ...SECTORS.map(([, symbol]) => symbol)];
   const response = await fetch("https://scanner.tradingview.com/global/scan", {
@@ -1195,6 +1230,8 @@ const FINNHUB_RT_SYMBOLS = new Set([
   // SpaceX Class A common stock, Nasdaq Global Select (SPCX), listed June 12, 2026.
   // The symbol was reused; do not treat pre-2026 SPCX history as this company.
   "SPCX",
+  // Anthropic Class A common stock, Nasdaq Global Select (ANT), listed November 19, 2026.
+  "ANT",
   // Healthcare basket — US-listed common stock and ADRs, covered by Finnhub's free /quote.
   "UNH", "MRK", "GSK", "HCA", "UHS", "MCK", "CAH", "DGX", "TMO", "MDT", "SYK", "ISRG", "WELL", "VTR", "VEEV", "DOCS", "TEM",
   // Fintech/payments basket — all US-listed equities + one leveraged ETF, covered by Finnhub's free /quote.
@@ -2204,6 +2241,7 @@ const fetchSectorRotation = async () => {
 const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
   const requested = watchlist.length ? watchlist : SAMPLE_MARKET.tickers.map(({ symbol, name }) => ({ symbol, name }));
   const fearGreedPromise = fetchFearGreed().catch(() => ({ ...SAMPLE_FEAR_GREED, feedQuality: "sample" }));
+  const hotPromise = fetchHotStocks();
   // A scanner miss must not replace the whole tape with the sample board. Keep going with Yahoo
   // (and Finnhub) quotes; only the pieces that truly have no live or last-good read are sample.
   let scan = new Map();
@@ -2299,7 +2337,7 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
     return result ? [{ name, changePct: round(result.changePct) }] : [];
   });
   if (!tickers.some((t) => t.price != null)) {
-    return { ...SAMPLE_MARKET, fearGreed: await fearGreedPromise, quoteFeed: "sample", sectorFeed: "sample" };
+    return { ...SAMPLE_MARKET, fearGreed: await fearGreedPromise, quoteFeed: "sample", sectorFeed: "sample", hot: await hotPromise };
   }
   const priced = tickers.filter((t) => t.price != null);
   const quoteFeed = priced.every((t) => t.source === "scanner-cache" || t._stale)
@@ -2330,6 +2368,7 @@ const fetchMarket = async (watchlist = [], stripPeriod = "d") => {
     sectorFeed: !sectors.length ? "sample" : scanFeed === "stale" ? "stale" : "live",
     quoteFeed,
     fearGreed,
+    hot: await hotPromise,
   };
 };
 
@@ -3841,7 +3880,9 @@ const THESIS_INSTRUMENTS = {
   TSLA:  { symbol: "TSLA",  name: "Tesla", futures: "NQ", pointsKey: "tsla", proxyKey: "ndx", kind: "stock" },
 };
 
-const getThesisInstrument = (instrument = "SPX") => THESIS_INSTRUMENTS[instrument] || THESIS_INSTRUMENTS.SPX;
+// Any other valid ticker is a single stock: levels come from its own quote (sent as focusLevels).
+const getThesisInstrument = (instrument = "SPX") => THESIS_INSTRUMENTS[instrument]
+  || (SYMBOL_RE.test(instrument) ? { symbol: instrument, name: instrument, futures: "ES", pointsKey: instrument.toLowerCase(), kind: "stock" } : THESIS_INSTRUMENTS.SPX);
 
 const makeThesis = ({ market, news, points, timing, weights = {}, lean = "auto", risk = "balanced", notes = "", instrument = "SPX", focusLevels = null, secondary = "", pair = null, personaName = "" }) => {
   const focus = getThesisInstrument(instrument);
@@ -4342,6 +4383,7 @@ export const thesisQualityIssues = ({ market, news, points } = {}) => [
 // mid-run surfaced to the browser as "failed to fetch" while the Anthropic tokens were still billed.
 // Every other op keeps its own (much tighter) internal timeout, so they are unaffected.
 export const __resetFeedCaches = ({ memory = true } = {}) => {
+  hotCache = { at: 0, value: [] };
   scanCache = undefined;
   newsCache = undefined;
   calendarCache = undefined;
