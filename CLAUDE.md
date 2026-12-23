@@ -70,6 +70,12 @@ A tab's badge counts items that arrived since the tab was last open (`useUnseen`
 `src/unseen.js`), and opening the tab clears it. News counts headlines, Calendar counts events and
 the Library counts Jack's Journal letters. Never show a total there.
 
+### Refreshing
+
+Desktop has a Refresh button that re-pulls the feeds and the library. Phones have no button: pulling
+down from the top of the page reloads the app (`usePullToRefresh` in `App.jsx`, `src/pullRefresh.js`),
+which also picks up a new release. Give any new drag surface the `no-pull` class.
+
 ### Instruments
 
 The Lab builds on any stock, ETF or index future (`canBuildOn` in `App.jsx`); only the board's

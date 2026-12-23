@@ -75,6 +75,7 @@ import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings,
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
 import { unseenKeys, withSeen } from "./unseen.js";
+import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 
@@ -975,6 +976,45 @@ const useUnseen = (id, keys, viewing) => {
     if (keys.length && (seen === null || (viewing && fresh.length))) setSeen(withSeen(keys, seen));
   });
   return viewing ? 0 : fresh.length;
+};
+
+// Phones: pull down from the top of the page to reload the app. Returns the indicator's travel in
+// px (0 when idle) and whether the reload has started.
+const usePullToRefresh = (enabled) => {
+  const [pull, setPull] = useState(0);
+  const [going, setGoing] = useState(false);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let start = null;
+    let dist = 0;
+    const down = (e) => {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && window.scrollY <= 0 && !e.target.closest?.(NO_PULL) ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const move = (e) => {
+      if (!start) return;
+      const t = e.touches[0];
+      dist = window.scrollY > 0 ? 0 : pullDistance(t.clientX - start.x, t.clientY - start.y);
+      setPull(dist);
+    };
+    const up = () => {
+      if (start && dist >= PULL_TRIGGER) { setGoing(true); window.location.reload(); }
+      else setPull(0);
+      start = null;
+      dist = 0;
+    };
+    window.addEventListener("touchstart", down, { passive: true });
+    window.addEventListener("touchmove", move, { passive: true });
+    window.addEventListener("touchend", up);
+    window.addEventListener("touchcancel", up);
+    return () => {
+      window.removeEventListener("touchstart", down);
+      window.removeEventListener("touchmove", move);
+      window.removeEventListener("touchend", up);
+      window.removeEventListener("touchcancel", up);
+    };
+  }, [enabled]);
+  return { pull, going };
 };
 
 /* ---------------- prompt builders ---------------- */
@@ -2117,6 +2157,7 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
     <div style={{ width: "100%", height: 248, userSelect: "none", touchAction: "none" }}>
       <svg
         ref={svgRef}
+        className="no-pull"
         viewBox="0 0 300 248"
         style={{ width: "100%", height: "100%", display: "block" }}
         onPointerMove={onMove}
@@ -4808,9 +4849,6 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   useSubViewEvent("thesis", setToolView);
   // With a thesis on screen the setup folds to a one-line bar, so the call is what you see first.
   const [setupOpen, setSetupOpen] = usePersistentState("overwatch:thesis:setup:open", false);
-  // The Options Calc used to be its own sub-tab; it now lives inline in Synthesis. Migrate any stored
-  // "options" view back to Synthesis so a returning user doesn't land on a dead tab.
-  useEffect(() => { if (toolView === "options") setToolView("synthesis"); }, [toolView, setToolView]);
   // Symmetric fix for the Thesis Archive: opening a saved (or sample) thesis from the Library or
   // Market Pulse only sets `viewing` — without this, it silently lands on whatever Lab sub-tab was
   // last active with the thesis invisible until the visitor manually clicks
@@ -4862,7 +4900,6 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
 
   const live = deskLiveContext(market, points, instrument);
   const hasSecondary = !!(secondary && secondary !== instrument);
-  const live2 = hasSecondary ? deskLiveContext(market, points, secondary) : null;
   // Spot and IV are instrument-specific — clear any prior overrides when the focus changes so the
   // Options/Hedge tools re-derive from the new instrument's live feed instead of carrying a stale value.
   useEffect(() => {
@@ -7040,6 +7077,7 @@ export default function Overwatch() {
   // Split view: the right-pane tab id (null = single-tab mode). Restored from storage.
   const [splitTab, setSplitTab] = useState(() => { try { return localStorage.getItem("overwatch:split") || null; } catch { return null; } });
   const [winW, setWinW] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
+  const ptr = usePullToRefresh(winW <= 760);
 
   const [watchlist, setWatchlist] = useState(DEFAULT_WATCHLIST);
   const [instrument, setInstrument] = useState(DEFAULT_THESIS_INSTRUMENT);
@@ -8326,6 +8364,12 @@ export default function Overwatch() {
 
   return (
     <div className={`bd-root${lightMode ? " light" : ""}`}>
+      {ptr.pull > 0 && (
+        <div className={`ptr${ptr.pull >= PULL_TRIGGER ? " ready" : ""}`} role="status" style={{ transform: `translate(-50%, ${ptr.pull}px)` }}>
+          <RefreshCw size={16} className={ptr.going ? "spin" : ""} style={ptr.going ? undefined : { transform: `rotate(${ptr.pull * 3}deg)` }} />
+          {ptr.going ? "Refreshing…" : ptr.pull >= PULL_TRIGGER ? "Release to refresh" : "Pull to refresh"}
+        </div>
+      )}
 
       {!online && (
         <div className="offline-banner"><WifiOff size={13} /> You're offline — data shown is the last successful sync.</div>
@@ -8362,12 +8406,12 @@ export default function Overwatch() {
         </div>
         <div className="bd-hright">
           {winW > 760 && <DeskClock />}
-          {/* Desktop gets an explicit labeled Refresh button — the icon-only bolt didn't read as
-              "refresh the data" on a wide screen with room to spare. Mobile keeps the compact bolt. */}
-          <button className={`btn btn-sync-icon${winW > 760 ? " btn-sync-labeled" : ""}`} onClick={syncAll} disabled={anyLoading} title={anyLoading ? "Syncing…" : "Refresh all live desk data"} aria-label={anyLoading ? "Syncing…" : "Refresh all live desk data"}>
-            {anyLoading ? <RefreshCw size={14} className="spin" /> : winW > 760 ? <RefreshCw size={14} /> : <Zap size={14} />}
-            {winW > 760 && (anyLoading ? "Syncing…" : "Refresh")}
-          </button>
+          {/* Desktop has a labeled Refresh button. Phones pull down from the top of the page. */}
+          {winW > 760 && (
+            <button className="btn btn-sync-icon btn-sync-labeled" onClick={syncAll} disabled={anyLoading} title="Refresh all live desk data">
+              <RefreshCw size={14} className={anyLoading ? "spin" : ""} /> {anyLoading ? "Syncing…" : "Refresh"}
+            </button>
+          )}
           {/* Phones get the raised mic in the bottom nav instead. */}
           {winW > 760 && <HeaderTalkButton />}
           {winW <= 760 ? (
