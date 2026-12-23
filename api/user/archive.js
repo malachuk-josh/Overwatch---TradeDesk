@@ -3,6 +3,7 @@ import {
   writeVersionedJson, storedRevision, RevisionConflictError,
 } from "../_userStore.js";
 import { consumeRateLimit } from "../archive/_shared.js";
+import { loadThesisRuns, clearThesisRuns, mergeThesisRuns } from "../_thesisRuns.js";
 
 // Per-user thesis library / archive, namespaced by the authenticated Clerk user id in Upstash.
 // Signed-out clients keep their library in browser storage; only signed-in requests reach here.
@@ -30,7 +31,12 @@ export default async function handler(req, res) {
       const parsed = raw ? JSON.parse(raw) : null;
       // Records are stored as { archive, updatedAt }; tolerate a bare array from any earlier shape.
       const archive = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.archive) ? parsed.archive : null;
-      return json(res, 200, { data: archive, revision: storedRevision(raw, parsed) });
+      // A null library means "not created yet", which the client seeds from its own cache first.
+      const runs = archive ? await loadThesisRuns(uid).catch((error) => {
+        console.error("Unsaved theses could not be read:", error?.message);
+        return [];
+      }) : [];
+      return json(res, 200, { data: archive && mergeThesisRuns(archive, runs), revision: storedRevision(raw, parsed) });
     } catch {
       return json(res, 502, { error: "Failed to read archive" });
     }
@@ -44,6 +50,7 @@ export default async function handler(req, res) {
     try {
       const enforce = Object.prototype.hasOwnProperty.call(body, "baseRevision");
       const revision = await writeVersionedJson(key, { archive, updatedAt: Date.now() }, { enforce, baseRevision: body.baseRevision });
+      await clearThesisRuns(uid, archive).catch((error) => console.error("Saved theses could not be cleared:", error?.message));
       return json(res, 200, { ok: true, revision });
     } catch (error) {
       if (error instanceof RevisionConflictError) return json(res, 409, { error: error.message, code: "revision_conflict", revision: error.currentRevision });

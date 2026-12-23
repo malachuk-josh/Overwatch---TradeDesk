@@ -64,6 +64,14 @@ labelled "last call" and never tinted, and samples never count. Price levels ope
 pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. Blue means "you can
 press this": show state and direction with other colours.
 
+### Finished theses are never only in the browser
+
+The app sends an id and the entry details with each thesis request. The server stores the finished
+entry (`api/_thesisRuns.js`) before it answers; the library read adds any the account hasn't saved
+yet, and a library save that contains them clears them. `src/thesisRun.js` waits for that copy when
+the connection drops or the page reloads. Put cloud library data on screen only through
+`cloudLibrary()` in `App.jsx`, which keeps theses that aren't saved yet.
+
 ### API Operations
 
 | Operation | Direction | Purpose |
