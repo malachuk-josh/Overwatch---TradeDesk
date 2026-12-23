@@ -95,6 +95,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | Variable | Purpose |
 |----------|---------|
 | `ANTHROPIC_API_KEY` | Claude AI synthesis (optional — falls back to template) |
+| `ANTHROPIC_MODEL` | Thesis Lab model (default `claude-opus-5-6`; Haiku 4.5 steps in if it fails or times out) |
 | `KV_REST_API_URL` | Upstash Redis REST URL for archive persistence |
 | `KV_REST_API_TOKEN` | Upstash Redis REST token for archive persistence |
 | `UPSTASH_REDIS_REST_URL` | Alias for KV_REST_API_URL |
