@@ -12,7 +12,10 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /api/archive/index.js     GET  — list archived newsletters (metadata)
 /api/archive/[id].js      GET  — serve stored HTML as standalone page
 /api/voice.js             Voice desk: talk to the desk leads (op-routed; see below)
-/src/personas.js          The five desk leads — shared by the app and api/voice.js
+/src/personas.js          The five desk leads as the app shows them: name, style, mark, colour
+/api/_personas.js         The same leads plus their character prompts (server-only, import-only)
+/src/homeLogic.js         Pure logic for Today, the bias strip, the briefing and the track record
+/src/home.jsx             Those screens: TodayTab, BiasStrip, LevelSheet, BriefingPlayer, TrackRecordCard
 /api/_deskTools.js        The app actions the desk leads can take by voice (import-only)
 /src/DeskTalk.jsx         Always-on voice layer (live bar + panel, nav mic) + /src/voice/ audio engine
 ```
@@ -53,6 +56,49 @@ With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead f
 library (never a cloned voice) and caches the pick in Redis for a day. A lead's own
 `ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
 
+### Today and the desk's call
+
+Today is the landing tab on the first open of each day (ET); a refresh keeps the tab you were on.
+`currentCall` picks the newest real thesis and says whether it was made today: an older one is always
+labelled "last call" and never tinted, and samples never count. Price levels open one sheet (alert,
+pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. Blue means "you can
+press this": show state and direction with other colours.
+
+### Nav badges mean "new since you last looked"
+
+A tab's badge counts items that arrived since the tab was last open (`useUnseen` in `App.jsx`,
+`src/unseen.js`), and opening the tab clears it. News counts headlines, Calendar counts events and
+the Library counts Jack's Journal letters. Never show a total there.
+
+### Refreshing
+
+Desktop has a Refresh button that re-pulls the feeds and the library. Phones have no button: pulling
+down from the top of the page reloads the app (`usePullToRefresh` in `App.jsx`, `src/pullRefresh.js`),
+which also picks up a new release. Give any new drag surface the `no-pull` class.
+
+### Instruments
+
+The Lab builds on any stock, ETF or index future (`canBuildOn` in `App.jsx`); only the board's
+context reads (cash indexes, VIX, rates, dollar, commodities, crypto) are excluded. The `market`
+response carries `hot`: today's most-traded large US stocks from the scanner, refreshed every five
+minutes and empty when the scanner is down. Pickers show it as "Hot today" ahead of the fixed
+groups and the Settings baskets. A picked symbol the board isn't quoting is quoted straight away.
+
+### Thesis Lab layout
+
+The Lab opens on Thesis (then Algo). With a thesis on screen the setup folds to a one-line
+bar (`.tb-bar`) so the call comes first; "Change setup" opens the builder. The option pricer is a
+collapsed card: call or put, strike and expiry up front, the model inputs and Greeks under Advanced.
+Keep new setup controls inside the builder and summarise them in the bar.
+
+### Finished theses are never only in the browser
+
+The app sends an id and the entry details with each thesis request. The server stores the finished
+entry (`api/_thesisRuns.js`) before it answers; the library read adds any the account hasn't saved
+yet, and a library save that contains them clears them. `src/thesisRun.js` waits for that copy when
+the connection drops or the page reloads. Put cloud library data on screen only through
+`cloudLibrary()` in `App.jsx`, which keeps theses that aren't saved yet.
+
 ### API Operations
 
 | Operation | Direction | Purpose |
@@ -68,7 +114,7 @@ library (never a cloned voice) and caches the pick in Redis for a day. A lead's 
 | `rotation` | fetch | Weekly sector rotation vs SPY |
 | `stocklevels` | fetch | Levels for one symbol |
 | `history` | fetch | OHLC history for one symbol |
-| `research` | fetch | Signed-in research brief |
+| `research` | — | Retired. Returns **410**. The Research Lab was removed |
 | `saveshared` | write | Signed-in shared thesis link |
 | `getarchive` | — | Retired. Returns **410**. Use `/api/user/archive` |
 | `savearchive` | — | Retired. Returns **410**. Use `/api/user/archive` |
@@ -84,6 +130,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | Variable | Purpose |
 |----------|---------|
 | `ANTHROPIC_API_KEY` | Claude AI synthesis (optional — falls back to template) |
+| `ANTHROPIC_MODEL` | Thesis Lab model (default `claude-opus-5-6`; Haiku 4.5 steps in if it fails or times out) |
 | `KV_REST_API_URL` | Upstash Redis REST URL for archive persistence |
 | `KV_REST_API_TOKEN` | Upstash Redis REST token for archive persistence |
 | `UPSTASH_REDIS_REST_URL` | Alias for KV_REST_API_URL |
@@ -96,7 +143,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `ANTHROPIC_VOICE_MODEL` | Voice desk model (default `claude-sonnet-5-5`; falls back to Haiku 4.5 if rejected) |
 | `ELEVENLABS_API_KEY` | Desk lead voices (optional — the browser's own voice is used without it, which iPhone home-screen apps can't play). Alone, it auto-picks a voice per lead |
 | `ELEVENLABS_VOICE_JACK` | Jack's ElevenLabs voice id |
-| `ELEVENLABS_VOICE_JESSE` | Ghost of Jesse's voice id |
+| `ELEVENLABS_VOICE_JESSE` | Uncle Jesse's voice id |
 | `ELEVENLABS_VOICE_MIKE` | Cousin Mike's voice id |
 | `ELEVENLABS_VOICE_PAUL` | Coach Paul's voice id |
 | `ELEVENLABS_VOICE_LOU` | Professor Lou's voice id |

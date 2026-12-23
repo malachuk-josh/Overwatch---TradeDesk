@@ -1,3 +1,5 @@
+// The Research Lab was removed from the app. This endpoint stays for now so a copy of the app that
+// was open before the removal keeps syncing, and so saved briefs remain readable. Remove it later.
 import {
   json, redisCmd, authUserId, kvUrl, kvToken,
   writeVersionedJson, storedRevision, RevisionConflictError,

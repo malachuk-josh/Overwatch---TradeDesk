@@ -13,7 +13,7 @@
 //     mic closes when you stop. Hands-free (somewhere private): the mic stays open between replies.
 //     With the listening service you can talk over a lead to cut in; on the device's own
 //     recognition the mic reopens after each reply, and a tap cuts in.
-//   * The leads can work the app: open views, theses and briefs, change the Lab's instrument, arm
+//   * The leads can work the app: open views and theses, change the Lab's instrument, arm
 //     alerts, pin notes, refresh, build a thesis, hand you to another lead. The server checks each
 //     request and streams it here as an `action`; App.jsx carries it out.
 //
@@ -90,9 +90,9 @@ function statusText(status, handsFree, duplex, name) {
 }
 
 const VIEW_LABEL = {
-  pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-research": "Research Lab", "lab-algo": "Algo Lab",
+  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-algo": "Algo Lab",
   "lab-thesis": "Thesis Lab", "library-journal": "Jack's Journal", "library-theses": "Thesis Archive",
-  "library-research": "Research Archive", "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
+   "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
 };
 
 /** A short line for what a lead just did in the app, shown under their reply. */
@@ -101,7 +101,6 @@ export function actionLabel(a) {
     case "view": return `Opened ${VIEW_LABEL[a.view] || a.view}`;
     case "instrument": return `Lab focus: ${a.symbol}`;
     case "thesis": return "Opened a saved thesis";
-    case "brief": return "Opened a research brief";
     case "alert": return `Alert armed: ${a.symbol} ${a.level}`;
     case "note": return "Pinned to the desk note";
     case "refresh": return "Refreshing the desk";
@@ -645,13 +644,32 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     startListening(cloudListening ? "duplex" : "turn");
   }
 
+  // A question sent from elsewhere on the desk (a tapped level). It goes to Jack, and like a typed
+  // one it runs inside a tap, so it can switch audio on.
+  function ask(text) {
+    if (!signedIn || (setup && !setup.chat)) {
+      setView("panel");
+      return;
+    }
+    speaker.current?.unlock();
+    unlockEarcons();
+    if (view === "hidden") setView("bar");
+    if (status === "speaking" || status === "thinking") interrupt();
+    if (lead === DEFAULT_LEAD) send(text, "text");
+    else {
+      pendingQuestion.current = { text };
+      setLead(DEFAULT_LEAD);
+    }
+  }
+  const askRef = useRef(ask);
+  askRef.current = ask;
   const micRef = useRef(onMic);
   micRef.current = onMic;
 
-  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel") }), []);
+  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel"), ask: (t) => askRef.current(t), hush }), [hush]);
   useEffect(() => {
-    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree });
-  }, [status, lead, name, view, handsFree]);
+    talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree, cloudVoice: Boolean(setup?.tts && (setup.voices?.jack || "none") !== "none") });
+  }, [status, lead, name, view, handsFree, setup]);
   viewRef.current = view;
 
   // While the conversation is on screen, the page makes room for it (toasts and the page bottom).
@@ -718,7 +736,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       {view === "bar" ? (
         <div className="talk-bar" data-state={status} role="region" aria-label="Talk to the desk">
           <button type="button" className="talk-bar-main" onClick={() => setView("panel")} aria-label="Open the conversation">
-            <span className="talk-bar-dot" aria-hidden="true" />
+            <span className="talk-bar-mark" style={{ "--lead": PERSONAS[lead].color }} aria-hidden="true">{PERSONAS[lead].mark}</span>
             <span className="talk-bar-text">
               <strong>{barLabel}</strong>
               {barSub && <span className={`talk-bar-last${error ? " is-error" : ""}`}>{barSub}</span>}
@@ -780,6 +798,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               <div className="talk-leads" role="radiogroup" aria-label="Who you're talking to">
                 {LEADS.map((id) => (
                   <button key={id} type="button" role="radio" aria-checked={lead === id} className={`talk-lead${lead === id ? " on" : ""}`} onClick={() => pickLead(id)} title={PERSONAS[id].style}>
+                    <span className="lead-mark" aria-hidden="true" style={{ width: 18, height: 18, fontSize: 8, background: PERSONAS[id].color }}>{PERSONAS[id].mark}</span>
                     {PERSONAS[id].name}
                     {id === DEFAULT_LEAD && <span className="talk-lead-tag">head trader</span>}
                   </button>

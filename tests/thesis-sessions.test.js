@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findThesisClose, targetThesisClose } from "../src/thesisSessions.js";
+import { findThesisClose, targetThesisClose, usesCashThesisCalendar } from "../src/thesisSessions.js";
 
 const bar = (key, time = "14:30") => ({ t: Date.parse(key + "T" + time + ":00Z") / 1000, c: 100 });
 const snapshot = (requestedAt, ...candles) => ({ requestedAt: Date.parse(requestedAt), candles });
@@ -56,4 +56,16 @@ describe("stock and ETF thesis grading sessions", () => {
     expect(findThesisClose(history, target, now("2026-12-24T21:00:00Z"))).toBe(candle);
     expect(targetThesisClose("2028-12-22T19:00:00Z", true)).toEqual({ key: "2028-12-22", exact: false });
   });
+});
+
+it("supports a US equity from the hot-stock feed even when it drops out of the feed later", () => {
+  const known = new Set(["SPY"]);
+  const at = "2026-12-24T19:00:00Z";
+  const hot = [{ symbol: "ORCL" }];
+  const saved = { _cashSession: usesCashThesisCalendar("ORCL", known, null, hot) };
+  expect(saved._cashSession).toBe(true);
+  expect(targetThesisClose(at, usesCashThesisCalendar("ORCL", known, saved, []))).toEqual({ key: "2026-12-28", exact: true });
+  expect(usesCashThesisCalendar("SPY", known, null, [])).toBe(true);
+  expect(usesCashThesisCalendar("ES", known, { _cashSession: true }, [{ symbol: "ES" }])).toBe(false);
+  expect(usesCashThesisCalendar("UNKNOWN", known, null, [])).toBe(false);
 });

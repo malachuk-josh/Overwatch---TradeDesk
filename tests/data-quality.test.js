@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { algoParams, enforceDistributedQuota, qualityMeta, runResearch, thesisQualityIssues } from "../api/desk.js";
+import { algoParams, enforceDistributedQuota, qualityMeta, thesisQualityIssues } from "../api/desk.js";
 
 afterEach(() => {
   delete process.env.ANTHROPIC_API_KEY;
@@ -49,11 +49,9 @@ describe("desk data-quality contract", () => {
 
   it("returns stable client/config errors at the operation boundary", async () => {
     expect(() => algoParams({ symbol: "<bad>" })).toThrow(expect.objectContaining({ status: 400, code: "invalid_symbol" }));
-    await expect(runResearch({ instrument: "SPY", question: "" })).rejects.toMatchObject({ status: 400, code: "invalid_question" });
-    await expect(runResearch({ instrument: "SPY", question: "What changed?" })).rejects.toMatchObject({ status: 503, code: "research_unavailable" });
   });
 
   it("fails paid-operation quotas closed when durable storage is unavailable", async () => {
-    await expect(enforceDistributedQuota("user_123", "research")).rejects.toMatchObject({ status: 503, code: "quota_unavailable" });
+    await expect(enforceDistributedQuota("user_123", "thesis")).rejects.toMatchObject({ status: 503, code: "quota_unavailable" });
   });
 });

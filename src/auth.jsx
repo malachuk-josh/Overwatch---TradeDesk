@@ -91,18 +91,6 @@ export async function saveUserArchive(getToken, archive, baseRevision) {
   return writeUserResource(getToken, "/api/user/archive", { archive, baseRevision }, "archive");
 }
 
-// Per-user deep-research briefs (Phase 4). Deep research is metered (Anthropic + live web search),
-// so it's account-gated end to end: the /api/desk "research" op itself requires this same token.
-export async function loadUserResearch(getToken) {
-  const result = await readUserResource(getToken, "/api/user/research", "research briefs");
-  if (result.status === "ok" && !Array.isArray(result.data)) throw new Error("Research response was invalid");
-  return result;
-}
-
-export async function saveUserResearch(getToken, briefs, baseRevision) {
-  return writeUserResource(getToken, "/api/user/research", { briefs, baseRevision }, "research briefs");
-}
-
 // Keep Clerk's popovers/modal on-brand with the dark desk (brass-blue accent).
 const clerkAppearance = {
   variables: {

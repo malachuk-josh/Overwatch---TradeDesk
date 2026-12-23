@@ -71,3 +71,11 @@ export const findThesisClose = (history, target, now) => {
     return key >= target.key && closePassed(key, REGULAR_CLOSE, now);
   }) ?? null;
 };
+
+// A feed-only ticker is eligible when the U.S. stock scanner identifies it, or that
+// classification was saved with its thesis. Unknown assets keep the legacy cutoff.
+const NON_CASH = new Set(["ES", "NQ", "YM", "RTY", "SPX", "NDX", "DJI", "RUT",
+  "VIX", "DXY", "US10Y", "US02Y", "GC", "CL", "HG", "BTC", "ETH"]);
+export const usesCashThesisCalendar = (symbol, knownCash, entry, hot = []) =>
+  typeof symbol === "string" && !NON_CASH.has(symbol) &&
+  (knownCash.has(symbol) || entry?._cashSession === true || Boolean(hot?.some((stock) => stock.symbol === symbol)));

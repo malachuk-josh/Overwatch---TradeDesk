@@ -27,7 +27,7 @@ Node `^20.19.0` or `>=22.12.0`.
 src/App.jsx            Desk UI (pulse, news, calendar, lab, library)
 src/personas.js        Five desk leads, shared with the voice API
 src/DeskTalk.jsx       Voice drawer
-api/desk.js            Market, news, points, thesis, research, algo lab
+api/desk.js            Market, news, points, thesis, algo lab
 api/voice.js           Voice ops: status, chat, tts, stt-token, filler
 api/user/*             Per-user settings, archive, research (Clerk + Redis)
 api/archive/*          Newsletter ingest, list, HTML page, delete
@@ -46,7 +46,7 @@ Copy `.env.example`. Names only — do not commit secrets. Everything is optiona
 
 | Area | Variables |
 |------|-----------|
-| Thesis / research / voice chat | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_RESEARCH_MODEL`, `ANTHROPIC_VOICE_MODEL` |
+| Thesis / voice chat | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_VOICE_MODEL` |
 | Sign-in | `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_AUTHORIZED_PARTIES` |
 | Redis (archive, quote cache, algo journal, last-good feeds) | `KV_REST_API_URL`, `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*` aliases) |
 | Real-time US stocks and ETFs | `FINNHUB_API_KEY` (free tier). Indexes, futures, rates, FX, and commodities stay delayed |
