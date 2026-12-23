@@ -936,7 +936,9 @@ const callDesk = async (operation, _prompt, payload = {}, token = null) => {
   });
   let data = null;
   try { data = await res.json(); } catch { /* preserve the HTTP status below */ }
-  if (!res.ok) {
+  // A slow thesis starts its response early to keep the connection open, so a late failure can
+  // arrive with a 200 status.
+  if (!res.ok || data?.error) {
     const error = new Error(data?.error || `Desk API error ${res.status}`);
     error.code = data?.code || `http_${res.status}`;
     error.status = res.status;
