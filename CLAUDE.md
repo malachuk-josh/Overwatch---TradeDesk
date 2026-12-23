@@ -70,6 +70,14 @@ A tab's badge counts items that arrived since the tab was last open (`useUnseen`
 `src/unseen.js`), and opening the tab clears it. News counts headlines, Calendar counts events and
 the Library counts Jack's Journal letters. Never show a total there.
 
+### Instruments
+
+The Lab builds on any stock, ETF or index future (`canBuildOn` in `App.jsx`); only the board's
+context reads (cash indexes, VIX, rates, dollar, commodities, crypto) are excluded. The `market`
+response carries `hot`: today's most-traded large US stocks from the scanner, refreshed every five
+minutes and empty when the scanner is down. Pickers show it as "Hot today" ahead of the fixed
+groups and the Settings baskets. A picked symbol the board isn't quoting is quoted straight away.
+
 ### Thesis Lab layout
 
 The Lab opens on Thesis (then Research, Algo). With a thesis on screen the setup folds to a one-line

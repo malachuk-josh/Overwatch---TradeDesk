@@ -250,7 +250,7 @@ const useLevelPick = (thesis, points, fetchLevels, syncedAt, onPick) => {
   return { pick, choose, loading: Boolean(pick) && !inPoints && !isCall && got?.symbol !== pick, target: pick ? { symbol: pick, levels } : null };
 };
 
-export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, fetchLevels, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing, onPickInstrument = null }) => {
+export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, fetchLevels, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing, onPickInstrument = null, hot = null, baskets = [] }) => {
   const openLevel = useLevelSheet();
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -260,8 +260,17 @@ export const TodayTab = ({ call, leadId, leadName, market, points, news, events,
   const tickers = market.data?.tickers || [];
   const lp = useLevelPick(call?.thesis, points, fetchLevels, market.at?.ts, onPickInstrument);
   const levels = todayLevels(call?.thesis, tickers, points, parseLevel, lp.target);
-  const chips = LEVEL_CHIPS.filter((s) => s === lp.pick || tickers.some((t) => t.symbol === s));
-  const others = tickers.map((t) => t.symbol).filter((s) => !chips.includes(s));
+  // After the index chips come today's five most-traded stocks; everything else is under More.
+  const hotNames = (hot || []).map((h) => h.symbol);
+  const chips = [...new Set([...LEVEL_CHIPS.filter((s) => s === lp.pick || tickers.some((t) => t.symbol === s)), ...hotNames.slice(0, 5)])];
+  const listed = new Set(chips);
+  const fresh = (symbols) => symbols.filter((s) => !listed.has(s) && listed.add(s));
+  const more = [
+    { label: "Hot today", symbols: fresh(hotNames) },
+    { label: "On your board", symbols: fresh(tickers.map((t) => t.symbol)) },
+    ...baskets.map((b) => ({ label: b.label, symbols: fresh(b.symbols) })),
+  ].filter((g) => g.symbols.length);
+  const fromMore = Boolean(lp.pick) && !chips.includes(lp.pick);
   const next = nextTimedEvent(events);
   const hits = alerts.filter((a) => a.triggered).sort((a, b) => (b.triggeredAt || 0) - (a.triggeredAt || 0));
   const story = news?.headlines?.[0];
@@ -302,11 +311,12 @@ export const TodayTab = ({ call, leadId, leadName, market, points, news, events,
         <div className="today-k"><b>LEVELS THAT MATTER</b>{levels && <span>{levels.symbol} <TickPrice value={levels.spot}>{num(levels.spot)}</TickPrice></span>}</div>
         <div className="lvl-pick" role="group" aria-label="Instrument">
           <button type="button" aria-pressed={!lp.pick} onClick={() => lp.choose("")}>{call ? "The call" : "Default"}</button>
-          {chips.map((s) => <button type="button" key={s} aria-pressed={lp.pick === s} onClick={() => lp.choose(s)}>{s}</button>)}
-          {others.length > 0 && (
-            <select aria-label="Another instrument" className={others.includes(lp.pick) ? "on" : ""} value={others.includes(lp.pick) ? lp.pick : ""} onChange={(e) => lp.choose(e.target.value)}>
+          {chips.map((s) => <button type="button" key={s} aria-pressed={lp.pick === s} title={hotNames.includes(s) ? "One of today's most-traded stocks" : undefined} onClick={() => lp.choose(s)}>{s}</button>)}
+          {more.length > 0 && (
+            <select aria-label="Another instrument" className={fromMore ? "on" : ""} value={fromMore ? lp.pick : ""} onChange={(e) => lp.choose(e.target.value)}>
               <option value="" disabled>More</option>
-              {others.map((s) => <option key={s} value={s}>{s}</option>)}
+              {fromMore && !listed.has(lp.pick) && <option value={lp.pick}>{lp.pick}</option>}
+              {more.map((g) => <optgroup key={g.label} label={g.label}>{g.symbols.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup>)}
             </select>
           )}
         </div>
