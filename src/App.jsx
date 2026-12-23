@@ -77,6 +77,7 @@ import { sanitizeArchive } from "./dataShape.js";
 import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
+import { etDateKey, targetThesisClose, findThesisClose, usesCashThesisCalendar } from "./thesisSessions.js";
 import "./styles.css";
 
 /* ================================================================
@@ -402,6 +403,14 @@ const INSTRUMENT_GROUPS = [
   { group: "futures", label: "Index Futures" },
   { group: "stock", label: "Mega-cap Stocks" },
 ];
+// Use the cash calendar only for identified U.S. stocks and ETFs. The categorized
+// watchlist baskets are all U.S.-listed shares or ETFs; the uncategorized board also
+// includes non-equities, so only opt in the known ETFs from that group.
+const CASH_THESIS_SYMBOLS = new Set([
+  ...THESIS_INSTRUMENTS.filter(({ group }) => group === "stock" || group === "etf").map(({ symbol }) => symbol),
+  ...DEFAULT_WATCHLIST.filter(({ cat }) => cat).map(({ symbol }) => symbol),
+  "SMH", "HYG", "TLT", "USO", "XLK", "XLF", "XLV", "XLY", "XLP", "XLI", "XLB", "XLU", "XLRE", "XLC",
+]);
 const THESIS_INSTRUMENT_SYMBOLS = new Set(THESIS_INSTRUMENTS.map((it) => it.symbol));
 // The Lab builds on tradable instruments, so a cash index stands for its ETF.
 const LAB_FOR_INDEX = { SPX: "SPY", NDX: "QQQ", DJI: "DIA", RUT: "IWM" };
@@ -618,28 +627,6 @@ const calendarDateLabel = (dateIso, { weekday = false } = {}) => {
 
 const stampNow = () =>
   new Date().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }) + " ET";
-
-// Sortable ET calendar-date key (YYYY-MM-DD) for same-day / past-day comparisons.
-const etDateKey = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-
-// Minutes-since-ET-midnight (0–1439) for a given instant. Used to decide whether the 4:00pm ET
-// cash close (960) has passed — thesis outcomes are graded at the closing bell, not the next open.
-const etMinutesOfDay = (d = new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit" }).formatToParts(d);
-  const h = Number(parts.find((p) => p.type === "hour")?.value) % 24;
-  const m = Number(parts.find((p) => p.type === "minute")?.value);
-  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-};
-const ET_CLOSE_MIN = 16 * 60; // 4:00pm ET regular-session close
-
-// Next calendar-day ET key (a lower bound only — the actual next trading session is resolved by
-// matching against real daily bars, so weekends/holidays fall out naturally).
-const nextEtDateKey = (key) => {
-  const [y, m, d] = String(key).split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  dt.setUTCDate(dt.getUTCDate() + 1);
-  return dt.toISOString().slice(0, 10);
-};
 
 // First price-like number in a free-text level line ("5900 then 5940" → 5900).
 const parseFirstPrice = (text) => {
@@ -2279,7 +2266,10 @@ const fetchHistoryCached = async (symbol, period = "d", { from = null } = {}) =>
   const hit = _lmHistCache.get(key);
   if (hit?.promise) return hit.promise;
   if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.data;
-  const promise = callDesk("history", "", { symbol, period, ...(from ? { from } : {}) }).catch(() => null);
+  const requestedAt = Date.now();
+  const promise = callDesk("history", "", { symbol, period, ...(from ? { from } : {}) })
+    .then((data) => data && { ...data, requestedAt })
+    .catch(() => null);
   _lmHistCache.set(key, { ts: Date.now(), promise });
   const data = await promise;
   _lmHistCache.set(key, { ts: Date.now(), data });
@@ -5678,7 +5668,7 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
     return (
       <Card icon={Trophy} title="Desk-lead scoreboard" sub="Which lens is actually earning its seat">
         <div style={{ color: C.muted, fontSize: 12.5, lineHeight: 1.6 }}>
-          No graded theses yet. Every thesis is graded automatically against the 4:00pm ET close — once calls start
+          No graded theses yet. Every thesis is graded automatically against its reference close — once calls start
           grading, each desk lead's hit rate, edge, and trade P/L land here.
         </div>
       </Card>
@@ -5692,7 +5682,7 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
         icon={Trophy}
         title="Desk-lead scoreboard"
         sub="Graded calls, hit rate, average aligned move and logged-trade P/L — per desk lead"
-        tools={<InfoTip text="Every thesis is graded against the official 4:00pm ET close (HIT/MISS/FLAT — see the Thesis Archive's grading rules). Edge is the graded day's % move signed by the call's direction (bullish +, bearish −), averaged over that lead's directional calls; flats and neutral calls don't count toward hit rate or edge. Trade P/L sums the trades you logged on that lead's theses." />}
+        tools={<InfoTip text="Every thesis is graded against its reference close (HIT/MISS/FLAT — see the Thesis Archive's grading rules). Edge is the graded day's % move signed by the call's direction (bullish +, bearish −), averaged over that lead's directional calls; flats and neutral calls don't count toward hit rate or edge. Trade P/L sums the trades you logged on that lead's theses." />}
       >
         <div style={{ overflowX: "auto" }}>
           <table className="sb-table">
@@ -5855,7 +5845,7 @@ const ArchiveTab = ({
             ? (archiveHistory.length ? `${archiveHistory.length} saved entr${archiveHistory.length === 1 ? "y" : "ies"} — thesis archive · synced across devices` : "No archived entries yet")
             : "Sample entries showing what the Thesis Lab produces — they won't carry into your account; your own calls land here once you sign in"}
           tools={
-            <InfoTip text="Every thesis is graded against the S&P/instrument's official 4:00pm ET close, not the next open. A call made during the session is judged on that same day's close; one made after 4:00pm ET is judged on the next trading day's close. HIT = price closed the called direction (up for bullish, down for bearish) by more than 0.2%. MISS = it closed the opposite way (or, for a neutral call, moved more than ±0.35%). FLAT = a directional call that closed within ±0.2% — a push that counts for neither. Hit rate = HITs ÷ (HITs + MISSes), so flats are excluded." />
+            <InfoTip text="Theses are graded against a closing bar, not the next open. Covered stocks and ETFs use the regular-session close, including holiday hours. A call at or after that close is graded against the next trading session. Other instruments retain the 4:00pm ET cutoff. HIT = price closed the called direction (up for bullish, down for bearish) by more than 0.2%. MISS = it closed the opposite way (or, for a neutral call, moved more than ±0.35%). FLAT = a directional call that closed within ±0.2% — a push that counts for neither. Hit rate = HITs ÷ (HITs + MISSes), so flats are excluded." />
           }
         >
         {!archiveHistory.length && (
@@ -7623,11 +7613,8 @@ export default function Overwatch() {
     // Set up once per Pulse entry; latest state is read from the ref inside maybeRefresh.
   }, [storageReady, tab]);
 
-  /* Outcome grading — grade each thesis's directional call against the OFFICIAL 4:00pm ET closing
-     bell, not the next open. A thesis generated during the session is judged on that same day's
-     close; one generated after the close (>4:00pm ET) is judged on the next trading day's close.
-     The reference is the real daily-close bar for the target session (from the history feed), so it
-     is deterministic and independent of when the user happens to sync. Runs on each desk sync. */
+  /* Grade pending stock/ETF theses against their regular-session close, including early closes.
+     Futures and other instruments keep the existing cutoff. Runs on each desk sync. */
   useEffect(() => {
     if (!storageReady) return;
     const pending = archiveHistory.filter(
@@ -7637,17 +7624,12 @@ export default function Overwatch() {
 
     let cancelled = false;
     (async () => {
-      const targetFor = (entry) => {
-        const genKey = etDateKey(new Date(entry._ts));
-        return etMinutesOfDay(new Date(entry._ts)) < ET_CLOSE_MIN ? genKey : nextEtDateKey(genKey);
-      };
-      // Pull enough daily history to cover the oldest pending target for each instrument. The compact
-      // seven-candle chart response is not sufficient for grading older theses.
       const oldestByInst = new Map();
-      pending.forEach((entry) => {
+      const targets = pending.map((entry) => {
         const inst = entry._instrument || entry.instrument || "SPX";
-        const target = targetFor(entry);
-        if (!oldestByInst.has(inst) || target < oldestByInst.get(inst)) oldestByInst.set(inst, target);
+        const target = targetThesisClose(entry._ts, usesCashThesisCalendar(inst, CASH_THESIS_SYMBOLS, entry, market.data?.hot));
+        if (!oldestByInst.has(inst) || target.key < oldestByInst.get(inst)) oldestByInst.set(inst, target.key);
+        return { entry, inst, target };
       });
       const histByInst = {};
       await Promise.all(
@@ -7657,28 +7639,10 @@ export default function Overwatch() {
       );
       if (cancelled) return;
 
-      const nowKey = etDateKey();
-      const closedNow = etMinutesOfDay() >= ET_CLOSE_MIN;
-      // A session's close is available once its ET day is in the past, or it is today and the
-      // 4:00pm bell has rung.
-      const sessionClosed = (key) => key < nowKey || (key === nowKey && closedNow);
-
+      const now = new Date();
       const outcomes = new Map();
-      pending.forEach((e) => {
-        const inst = e._instrument || e.instrument || "SPX";
-        const history = histByInst[inst];
-        const candles = [...(history?.candles || [])].sort((a, b) => a.t - b.t);
-        if (!candles.length) return;
-        // Target close date: same-day close if generated before 4:00pm ET, otherwise the next session.
-        const target = targetFor(e);
-        // The free provider caps daily history. Never substitute the oldest available candle for an
-        // older target session; leave the entry ungraded when its actual close is outside the range.
-        if (history?.range?.capped && history.range.from && target < history.range.from) return;
-        // First completed daily bar on/after the target date (skips weekends/holidays naturally).
-        const bar = candles.find((c) => {
-          const k = etDateKey(new Date(c.t * 1000));
-          return k >= target && sessionClosed(k);
-        });
+      targets.forEach(({ entry: e, inst, target }) => {
+        const bar = findThesisClose(histByInst[inst], target, now);
         if (!bar || !(bar.c > 0)) return;
         const changePct = ((bar.c - e._spotAtGen) / e._spotAtGen) * 100;
         // Directional grade: did price close the called way? ±0.2% is a flat push; a neutral call
@@ -7852,6 +7816,7 @@ export default function Overwatch() {
         _quoteAsOf: timing.quoteAsOf,
         _timing: timing,
         _instrument: instrument,
+        _cashSession: usesCashThesisCalendar(instrument, CASH_THESIS_SYMBOLS, null, market.data?.hot),
         _weights: weights,
         _lean: lean,
         _risk: risk,
