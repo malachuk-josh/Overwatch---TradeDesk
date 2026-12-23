@@ -8,7 +8,7 @@ export const PERSONAS = {
     style: "Druckenmiller-style — top-down, liquidity-first, concentrated conviction",
   },
   jesse: {
-    name: "Ghost of Jesse",
+    name: "Uncle Jesse",
     mark: "GJ",
     color: "#F2B84B",
     style: "Livermore's ghost — a century-plus of tape reading, trend-following, ruthless discipline",
