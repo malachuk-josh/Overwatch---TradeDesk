@@ -400,6 +400,8 @@ const INSTRUMENT_GROUPS = [
   { group: "stock", label: "Mega-cap Stocks" },
 ];
 const THESIS_INSTRUMENT_SYMBOLS = new Set(THESIS_INSTRUMENTS.map((it) => it.symbol));
+// The Lab builds on tradable instruments, so a cash index stands for its ETF.
+const LAB_FOR_INDEX = { SPX: "SPY", NDX: "QQQ", DJI: "DIA", RUT: "IWM" };
 const thesisInstrumentConfig = (symbol = DEFAULT_THESIS_INSTRUMENT) => {
   const known = THESIS_INSTRUMENTS.find((item) => item.symbol === symbol);
   if (known) return known;
@@ -8805,7 +8807,7 @@ export default function Overwatch() {
             alerts={alerts} session={marketSession().label} fetchLevels={fetchLevelsCached} onGo={nav}
             onOpenThesis={() => openCall(nav)} onBuild={canBuild ? () => openThesisLab(nav) : null}
             onRefresh={syncAll} onAlerts={() => setAlertsOpen(true)} onBriefing={openBriefing}
-            onPickInstrument={(s) => { if (THESIS_INSTRUMENT_SYMBOLS.has(s)) setInstrument(s); }}
+            onPickInstrument={(s) => { const lab = LAB_FOR_INDEX[s] || s; if (THESIS_INSTRUMENT_SYMBOLS.has(lab)) setInstrument(lab); }}
           />
         );
       case "pulse":
