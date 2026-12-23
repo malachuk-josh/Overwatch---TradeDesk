@@ -74,6 +74,7 @@ import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
+import { unseenKeys, withSeen } from "./unseen.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 
@@ -946,6 +947,17 @@ const callDesk = async (operation, _prompt, payload = {}, token = null) => {
     throw error;
   }
   return data?.data;
+};
+
+// How many of a tab's items are new since it was last open. Opening the tab clears the count; the
+// first load on a device remembers what's there without flagging it.
+const useUnseen = (id, keys, viewing) => {
+  const [seen, setSeen] = usePersistentState(`overwatch:seen:${id}`, null);
+  const fresh = unseenKeys(keys, seen);
+  useEffect(() => {
+    if (keys.length && (seen === null || (viewing && fresh.length))) setSeen(withSeen(keys, seen));
+  });
+  return viewing ? 0 : fresh.length;
 };
 
 /* ---------------- prompt builders ---------------- */
@@ -6221,6 +6233,13 @@ const ArchiveTab = ({
   reloadToken = 0,
 }) => {
   const filteredHistory = archiveHistory;
+  // Deleting a thesis takes two taps: the first arms the button for four seconds, the second deletes.
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const deleteThesis = (id) => {
+    if (confirmDeleteId === id) { setConfirmDeleteId(null); onDeleteEntry(id); return; }
+    setConfirmDeleteId(id);
+    setTimeout(() => setConfirmDeleteId((cur) => (cur === id ? null : cur)), 4000);
+  };
 
   // Scoreboard — roll the graded thesis calls into a hit/miss/flat record. Hit rate excludes flats
   // (a flat push is neither right nor wrong), so it reads as "of the calls with a real direction,
@@ -6357,8 +6376,8 @@ const ArchiveTab = ({
                   <FileText size={12} />
                 </button>
                 {!entry._sample && (
-                  <button className="btn btn-ghost btn-sm" style={{ flex: "none" }} title="Delete" aria-label={`Delete archived thesis: ${entry.headline || t?.headline || "entry"}`} onClick={(e) => { e.stopPropagation(); onDeleteEntry(entry._id); }}>
-                    <Trash2 size={12} />
+                  <button className={`btn btn-sm ${confirmDeleteId === entry._id ? "btn-danger" : "btn-ghost"}`} style={{ flex: "none" }} title={confirmDeleteId === entry._id ? "Tap again to delete for good" : "Delete"} aria-label={`${confirmDeleteId === entry._id ? "Confirm delete of" : "Delete"} archived thesis: ${entry.headline || t?.headline || "entry"}`} onClick={(e) => { e.stopPropagation(); deleteThesis(entry._id); }}>
+                    <Trash2 size={12} />{confirmDeleteId === entry._id && " Delete?"}
                   </button>
                 )}
               </div>
@@ -8633,9 +8652,20 @@ export default function Overwatch() {
     window.location.reload();
   }, [auth.signedIn, auth.getToken, notify, waitForCloudIdle]);
   const calendarGroupsForBadge = calendarEventGroups(points.data);
-  const calendarBadge = calendarEventCount(calendarGroupsForBadge) || null;
+  // Nav badges: only what is new since the tab was last open. Pulse and the Lab have nothing that
+  // arrives on its own, so they carry no badge.
+  const showing = (id) => tab === id || splitTab === id;
+  const newsBadge = useUnseen("news", (news.data?.headlines || []).map((h) => h.title).filter(Boolean), showing("news"));
+  const calendarBadge = useUnseen("calendar", ["today", "tomorrow", "upcoming"].flatMap((g) => calendarGroupsForBadge[g].map((e) => `${e.date}|${e.event}`)), showing("calendar"));
+  // The Library's news is a new letter in Jack's Journal; your own theses aren't news to you.
+  const [journalIds, setJournalIds] = useState([]);
+  useEffect(() => {
+    fetch("/api/archive?limit=20").then((res) => (res.ok ? res.json() : null))
+      .then((body) => { if (Array.isArray(body?.data)) setJournalIds(body.data.map((it) => it.id).filter(Boolean)); })
+      .catch(() => {});
+  }, [libraryReloadToken]);
+  const archiveBadge = useUnseen("journal", journalIds, showing("archives"));
   const thesisHistory = effectiveArchiveHistory.filter((e) => e._type === "thesis" || !e._type);
-  const archiveBadge = effectiveArchiveHistory.length || null;
   // Symbols kept off the Pulse grid: anything toggled off in the watchlist (Mag 7 start off), plus
   // any single-stock focus that isn't on the visible board at all.
   const hiddenSymbols = useMemo(() => {
@@ -8750,10 +8780,10 @@ export default function Overwatch() {
   // Thesis Lab — the end of the workflow.
   const TABS = [
     { id: "today", label: "Today", short: "Today", icon: Home, badge: null },
-    { id: "pulse", label: "Market Pulse", short: "Pulse", icon: Activity, badge: (market.data?.tickers || []).filter((t) => !hiddenSymbols.has(t.symbol)).length || null },
-    { id: "news", label: "News Intel", short: "News", icon: Newspaper, badge: news.data?.headlines?.length },
+    { id: "pulse", label: "Market Pulse", short: "Pulse", icon: Activity, badge: null },
+    { id: "news", label: "News Intel", short: "News", icon: Newspaper, badge: newsBadge },
     { id: "calendar", label: "Calendar", short: "Cal", icon: CalendarDays, badge: calendarBadge },
-    { id: "thesis", label: "Lab", short: "Lab", icon: FlaskConical, badge: thesisHistory.length || null },
+    { id: "thesis", label: "Lab", short: "Lab", icon: FlaskConical, badge: null },
     { id: "archives", label: "Library", short: "Library", icon: History, badge: archiveBadge },
   ];
 
@@ -8932,7 +8962,7 @@ export default function Overwatch() {
             <button key={t.id} aria-current={tab === t.id ? "page" : undefined} className={`bd-tab ${tab === t.id ? "on" : ""}`} onClick={() => setTab(t.id)}>
               <t.icon size={15} />
               {t.label}
-              {t.badge ? <span className="tab-badge">{t.badge}</span> : null}
+              {t.badge ? <span className="tab-badge" aria-label={`${t.badge} new`}>{t.badge}</span> : null}
             </button>
           ))}
           {splitEligible && (
@@ -8963,7 +8993,7 @@ export default function Overwatch() {
                 <div className="bd-bnav-group">
                   {group.map((t) => (
                     <button key={t.id} aria-current={tab === t.id ? "page" : undefined} className={`bd-bnav-btn${tab === t.id ? " on" : ""}`} onClick={() => setTab(t.id)}>
-                      {t.badge ? <span className="bd-bnav-dot" /> : null}
+                      {t.badge ? <span className="bd-bnav-dot" role="img" aria-label={`${t.badge} new`} /> : null}
                       <t.icon size={25} />
                       {t.short}
                     </button>
