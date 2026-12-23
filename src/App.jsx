@@ -74,6 +74,7 @@ import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
+import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 
 /* ================================================================
@@ -7537,6 +7538,11 @@ export default function Overwatch() {
   const [news, setNews] = useState(IDLE);
   const [points, setPoints] = useState(IDLE);
   const [thesis, setThesis] = useState(IDLE);
+  const thesisRunResumed = useRef(false);
+  // Theses this page has received but the account hasn't confirmed saving. Any library reload keeps
+  // them: opening Today or returning to the app re-reads the cloud copy, which may not have them yet.
+  const unsavedTheses = useRef([]);
+  const cloudLibrary = (data) => keepUnsaved(sanitizeArchive(data), unsavedTheses.current);
   const [archiveHistory, setArchiveHistory] = useState([]);
   const [researchReports, setResearchReports] = useState([]);
   const [viewing, setViewing] = useState(null);
@@ -7797,7 +7803,7 @@ export default function Overwatch() {
         cloudRevisions.current.settings = saved.revision;
       }
 
-      if (archiveResult.status === "ok") setArchiveHistory(sanitizeArchive(archiveResult.data));
+      if (archiveResult.status === "ok") setArchiveHistory(cloudLibrary(archiveResult.data));
       else if (archiveResult.status === "not-found") {
         const seed = sanitizeArchive(cachedArchive);
         setArchiveHistory(seed);
@@ -7855,9 +7861,13 @@ export default function Overwatch() {
         const snapshot = archiveHistory;
         enqueueCloudWrite("archive", {
           userId: auth.userId,
-          save: (revision) => saveUserArchive(auth.getToken, snapshot, revision),
+          save: async (revision) => {
+            const saved = await saveUserArchive(auth.getToken, snapshot, revision);
+            unsavedTheses.current = unsavedTheses.current.filter((e) => !snapshot.some((x) => x._id === e._id));
+            return saved;
+          },
           load: () => loadUserArchive(auth.getToken),
-          applyLatest: setArchiveHistory,
+          applyLatest: (data) => setArchiveHistory(cloudLibrary(data)),
           conflictMessage: "Library changed on another device; the latest account copy was loaded.",
           errorMessage: "Archive save failed",
           });
@@ -7892,6 +7902,7 @@ export default function Overwatch() {
     const changedIdentity = prevUserId.current && prevUserId.current !== auth.userId;
     if (changedIdentity || (prevUserId.current && !auth.signedIn)) {
       cloudHydrated.current = null;
+      unsavedTheses.current = [];
       setWatchlist(DEFAULT_WATCHLIST);
       setInstrument(DEFAULT_THESIS_INSTRUMENT);
       setWeights(DEFAULT_WEIGHTS);
@@ -8002,7 +8013,7 @@ export default function Overwatch() {
       // Adopt the server's revision along with its data, so the debounced writer versions its next
       // save against what we just read instead of a stale revision it would have to retry.
       if (archiveResult.status === "ok") {
-        setArchiveHistory(sanitizeArchive(archiveResult.data));
+        setArchiveHistory(cloudLibrary(archiveResult.data));
         cloudRevisions.current.archive = archiveResult.revision ?? cloudRevisions.current.archive;
       }
       if (researchResult.status === "ok") {
@@ -8224,6 +8235,31 @@ export default function Overwatch() {
     notify(trade ? "Trade logged to the library" : "Trade log removed", "ok");
   };
 
+  // Wait for a thesis the server finished without this page, then show it and file it.
+  const collectThesisRun = async (run) => {
+    const found = await waitForThesisRun(() => loadUserArchive(auth.getToken), run);
+    if (!found) return false;
+    const entry = sanitizeArchive([found])[0];
+    setThesis({ status: "ready", data: entry, error: null, at: { ts: Date.now(), label: stampNow() } });
+    setArchiveHistory((current) => (current.some((e) => e._id === run.id) ? current : [entry, ...current].slice(0, 60)));
+    return true;
+  };
+
+  // The page was reloaded (or closed by the phone) while a thesis was being written: pick it up.
+  useEffect(() => {
+    if (!auth.signedIn || !auth.userId || cloudSync.status !== "saved" || thesisRunResumed.current) return;
+    thesisRunResumed.current = true;
+    const run = interruptedThesisRun();
+    if (!run) return;
+    rememberThesisRun(null);
+    setThesis((s) => ({ ...s, status: "loading", error: null }));
+    collectThesisRun(run).then((ok) => {
+      if (ok) notify("Your thesis finished while you were away — it's in the library", "ok");
+      else setThesis((s) => (s.status === "loading" ? { ...s, status: s.data ? "ready" : "idle" } : s));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.signedIn, auth.userId, cloudSync.status]);
+
   const generateThesis = async () => {
     if (!auth.signedIn) { notify("Sign in to generate a thesis", "err"); return; }
     if (!anyData) { notify("Sync all three desk feeds before generating a thesis", "err"); return; }
@@ -8279,15 +8315,13 @@ export default function Overwatch() {
           title: it.title || "",
         }));
       } catch { jackJournal = []; }
-      const token = await auth.getToken();
-      const data = await callDesk("thesis", undefined, { market: market.data, news: news.data, points: points.data, timing, weights, lean, risk, notes, instrument, deskContext, focusLevels, secondary: pair ? pair.symbol : "", pair, persona, personaName: (PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA]).name, jackJournal }, token);
-      const entry = {
-        ...data,
+      // Everything the library records about this run besides the model's answer. It goes along with
+      // the request so the server can keep a complete entry even if this page is gone by the end.
+      const details = {
         instrument,
         secondary: pair ? pair.symbol : "",
-        timestamp: data.timestamp || `${timing.generatedAtShort} · ${timing.session}`,
-        timingNote: data.timingNote || timing.timingNote,
-        _id: uid(),
+        timestamp: `${timing.generatedAtShort} · ${timing.session}`,
+        timingNote: timing.timingNote,
         _date: dateShort(),
         _dateKey: etDateKey(),
         _spotAtGen: focusSpot || null,
@@ -8306,6 +8340,30 @@ export default function Overwatch() {
         _deskStructures: deskContext
           ? deskStructureLabels({ deskTools, market: market.data, points: points.data, instrument, thesisLevels: priorThesisLevels })
           : null,
+      };
+      const runId = uid();
+      const token = await auth.getToken();
+      rememberThesisRun(runId);
+      let data;
+      try {
+        data = await callDesk("thesis", undefined, { market: market.data, news: news.data, points: points.data, timing, weights, lean, risk, notes, instrument, deskContext, focusLevels, secondary: pair ? pair.symbol : "", pair, persona, personaName: details._personaName, jackJournal, run: { id: runId, details } }, token);
+      } catch (error) {
+        // An HTTP error is the desk's answer. Without one the connection dropped, which phones do when
+        // you switch apps, and the desk is still writing: wait for the copy it saves to the account.
+        if (error.status) throw error;
+        notify("Connection dropped — the desk is still writing, checking for your thesis", "ok");
+        if (!(await collectThesisRun({ id: runId, at: details._ts }))) throw error;
+        notify("Thesis locked + saved to the archive", "ok");
+        return;
+      } finally {
+        rememberThesisRun(null);
+      }
+      const entry = {
+        ...data,
+        ...details,
+        timestamp: data.timestamp || details.timestamp,
+        timingNote: data.timingNote || details.timingNote,
+        _id: runId,
         _tradeStructures: deskContext
           ? buildTradeStructures({
             deskTools, market: market.data, points: points.data, instrument,
@@ -8315,6 +8373,7 @@ export default function Overwatch() {
       };
       setThesis({ status: "ready", data: entry, error: null, at: { ts: Date.now(), label: stampNow() } });
       const newEntry = { ...entry, _type: "thesis" };
+      if (auth.signedIn) unsavedTheses.current = [newEntry, ...unsavedTheses.current];
       const entrySig = (e) => JSON.stringify({
         i: e._instrument,
         s: e.secondary || "",
@@ -8526,11 +8585,13 @@ export default function Overwatch() {
   const armedCount = alerts.filter((a) => !a.triggered).length;
   const hitCount = alerts.filter((a) => a.triggered).length;
   const deleteArchiveEntry = (id) => {
+    unsavedTheses.current = unsavedTheses.current.filter((e) => e._id !== id);
     setArchiveHistory((h) => h.filter((x) => x._id !== id));
     setViewing((v) => (v && v._id === id ? null : v));
     notify("Entry deleted from archive", "ok");
   };
   const clearHistory = () => {
+    unsavedTheses.current = [];
     setArchiveHistory([]);
     setViewing(null);
     notify("Archive cleared", "ok");

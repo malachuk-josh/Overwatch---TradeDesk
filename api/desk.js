@@ -1,6 +1,7 @@
 import { authUserId, redisCmd, RedisError } from "./_userStore.js";
 import { PERSONAS } from "./_personas.js";
 import { randomBytes } from "node:crypto";
+import { saveThesisRun, thesisRunEntry, validRunId } from "./_thesisRuns.js";
 
 const SYMBOLS = {
   SPX: "CBOE:SPX",
@@ -4411,6 +4412,7 @@ export default async function handler(req, res) {
 
     let data;
     let metaOverrides = {};
+    let thesisRun = null;
     if (operation === "market") data = await fetchMarket(normalizeWatchlist(rawPayload.watchlist), ["w", "h"].includes(rawPayload.stripPeriod) ? rawPayload.stripPeriod : "d");
     else if (operation === "news") data = await fetchNews();
     else if (operation === "points") data = await fetchPoints();
@@ -4450,7 +4452,12 @@ export default async function handler(req, res) {
       };
     }
     else if (operation === "thesis") {
-      const payload = normalizeThesisPayload(rawPayload);
+      const { run, ...thesisInput } = rawPayload;
+      const payload = normalizeThesisPayload(thesisInput);
+      if (isPlainObject(run) && validRunId(run.id) && isPlainObject(run.details)) {
+        assertJsonSize(run.details, 40_000, "Thesis details");
+        thesisRun = { id: run.id, details: sanitizeJson(run.details, { maxDepth: 6, maxNodes: 1000, maxArray: 40, maxKeys: 80, maxString: 4000 }) };
+      }
       const inputMeta = [
         ["market", payload.market?._meta],
         ["news", payload.news?._meta],
@@ -4510,6 +4517,14 @@ export default async function handler(req, res) {
     }
 
     data = attachQuality(operation, data, metaOverrides);
+    if (thesisRun) {
+      // Kept on the account before answering: the page may be gone by now.
+      try {
+        await saveThesisRun(uid, thesisRunEntry(thesisRun.id, thesisRun.details, data));
+      } catch (error) {
+        console.error("Finished thesis could not be stored:", error?.message);
+      }
+    }
     return json(res, 200, { data });
   } catch (error) {
     const status = error instanceof RequestError || error instanceof RedisError ? error.status : 500;
