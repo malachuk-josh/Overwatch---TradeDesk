@@ -229,7 +229,7 @@ const LEVELS_KEY = "overwatch:today:levels";
 const LEVEL_CHIPS = ["SPX", "SPY", "QQQ", "IWM", "ES", "NQ"];
 
 /** Which instrument's levels to show: the call's by default ("" = follow the call), or one you pick. */
-const useLevelPick = (thesis, points, fetchLevels, syncedAt) => {
+const useLevelPick = (thesis, points, fetchLevels, syncedAt, onPick) => {
   const [pick, setPick] = useState(() => { try { return localStorage.getItem(LEVELS_KEY) || ""; } catch { return ""; } });
   const [got, setGot] = useState(null);
   const inPoints = Boolean(points?.[pick.toLowerCase()]);
@@ -242,13 +242,15 @@ const useLevelPick = (thesis, points, fetchLevels, syncedAt) => {
   }, [pick, inPoints, fetchLevels, syncedAt]);
   const choose = (s) => {
     setPick(s);
+    // The Thesis Lab follows the instrument you're looking at ("The call" means the call's own).
+    onPick?.(s || thesis?.instrument || "");
     try { localStorage.setItem(LEVELS_KEY, s); } catch { /* storage blocked: lasts this visit */ }
   };
   const levels = got?.symbol === pick ? got.levels : null;
   return { pick, choose, loading: Boolean(pick) && !inPoints && !isCall && got?.symbol !== pick, target: pick ? { symbol: pick, levels } : null };
 };
 
-export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, fetchLevels, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing }) => {
+export const TodayTab = ({ call, leadId, leadName, market, points, news, events, parseLevel, alerts, session, fetchLevels, onGo, onOpenThesis, onBuild, onRefresh, onAlerts, onBriefing, onPickInstrument = null }) => {
   const openLevel = useLevelSheet();
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -256,7 +258,7 @@ export const TodayTab = ({ call, leadId, leadName, market, points, news, events,
     return () => clearInterval(id);
   }, []);
   const tickers = market.data?.tickers || [];
-  const lp = useLevelPick(call?.thesis, points, fetchLevels, market.at?.ts);
+  const lp = useLevelPick(call?.thesis, points, fetchLevels, market.at?.ts, onPickInstrument);
   const levels = todayLevels(call?.thesis, tickers, points, parseLevel, lp.target);
   const chips = LEVEL_CHIPS.filter((s) => s === lp.pick || tickers.some((t) => t.symbol === s));
   const others = tickers.map((t) => t.symbol).filter((s) => !chips.includes(s));

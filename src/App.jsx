@@ -8805,6 +8805,7 @@ export default function Overwatch() {
             alerts={alerts} session={marketSession().label} fetchLevels={fetchLevelsCached} onGo={nav}
             onOpenThesis={() => openCall(nav)} onBuild={canBuild ? () => openThesisLab(nav) : null}
             onRefresh={syncAll} onAlerts={() => setAlertsOpen(true)} onBriefing={openBriefing}
+            onPickInstrument={(s) => { if (THESIS_INSTRUMENT_SYMBOLS.has(s)) setInstrument(s); }}
           />
         );
       case "pulse":
