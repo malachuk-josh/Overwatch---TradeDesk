@@ -13,7 +13,7 @@
 //     mic closes when you stop. Hands-free (somewhere private): the mic stays open between replies.
 //     With the listening service you can talk over a lead to cut in; on the device's own
 //     recognition the mic reopens after each reply, and a tap cuts in.
-//   * The leads can work the app: open views, theses and briefs, change the Lab's instrument, arm
+//   * The leads can work the app: open views and theses, change the Lab's instrument, arm
 //     alerts, pin notes, refresh, build a thesis, hand you to another lead. The server checks each
 //     request and streams it here as an `action`; App.jsx carries it out.
 //
@@ -90,9 +90,9 @@ function statusText(status, handsFree, duplex, name) {
 }
 
 const VIEW_LABEL = {
-  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-research": "Research Lab", "lab-algo": "Algo Lab",
+  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-algo": "Algo Lab",
   "lab-thesis": "Thesis Lab", "library-journal": "Jack's Journal", "library-theses": "Thesis Archive",
-  "library-research": "Research Archive", "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
+   "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
 };
 
 /** A short line for what a lead just did in the app, shown under their reply. */
@@ -101,7 +101,6 @@ export function actionLabel(a) {
     case "view": return `Opened ${VIEW_LABEL[a.view] || a.view}`;
     case "instrument": return `Lab focus: ${a.symbol}`;
     case "thesis": return "Opened a saved thesis";
-    case "brief": return "Opened a research brief";
     case "alert": return `Alert armed: ${a.symbol} ${a.level}`;
     case "note": return "Pinned to the desk note";
     case "refresh": return "Refreshing the desk";

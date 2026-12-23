@@ -80,7 +80,7 @@ groups and the Settings baskets. A picked symbol the board isn't quoting is quot
 
 ### Thesis Lab layout
 
-The Lab opens on Thesis (then Research, Algo). With a thesis on screen the setup folds to a one-line
+The Lab opens on Thesis (then Algo). With a thesis on screen the setup folds to a one-line
 bar (`.tb-bar`) so the call comes first; "Change setup" opens the builder. The option pricer is a
 collapsed card: call or put, strike and expiry up front, the model inputs and Greeks under Advanced.
 Keep new setup controls inside the builder and summarise them in the bar.
@@ -108,7 +108,7 @@ the connection drops or the page reloads. Put cloud library data on screen only 
 | `rotation` | fetch | Weekly sector rotation vs SPY |
 | `stocklevels` | fetch | Levels for one symbol |
 | `history` | fetch | OHLC history for one symbol |
-| `research` | fetch | Signed-in research brief |
+| `research` | — | Retired. Returns **410**. The Research Lab was removed |
 | `saveshared` | write | Signed-in shared thesis link |
 | `getarchive` | — | Retired. Returns **410**. Use `/api/user/archive` |
 | `savearchive` | — | Retired. Returns **410**. Use `/api/user/archive` |

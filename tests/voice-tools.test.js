@@ -20,7 +20,6 @@ const context = {
     instrument: "SPY",
     instruments: [{ s: "SPY", n: "SPDR S&P 500 ETF" }, { s: "QQQ", n: "Invesco QQQ ETF" }, { s: "NVDA", n: "Nvidia" }],
     theses: [{ id: "t_42", date: "Dec 15", headline: "Liquidity tailwind" }],
-    briefs: [{ id: "r_7", date: "Dec 12", headline: "Nvidia capex check" }],
   },
   board: [{ s: "SPY", px: 600, chg: 0.4 }, { s: "QQQ", px: 520, chg: 0.6 }],
 };
@@ -40,10 +39,9 @@ describe("desk tools: checked against the turn's snapshot", () => {
     expect(bad.result).toContain("SPY, QQQ, NVDA");
   });
 
-  it("only opens theses and briefs that exist", () => {
+  it("only opens theses that exist", () => {
     expect(ok("open_thesis", { id: "t_42" })).toMatchObject({ ok: true, action: { action: "thesis", id: "t_42" } });
     expect(ok("open_thesis", { id: "t_99" }).ok).toBe(false);
-    expect(ok("open_brief", { id: "r_7" })).toMatchObject({ ok: true, action: { action: "brief", id: "r_7" } });
     expect(ok("open_brief", { id: "t_42" }).ok).toBe(false);
   });
 
