@@ -71,7 +71,7 @@ import Home from "lucide-react/dist/esm/icons/house.mjs";
 import Ellipsis from "lucide-react/dist/esm/icons/ellipsis.mjs";
 import Play from "lucide-react/dist/esm/icons/play.mjs";
 import { createPortal as portal } from "react-dom";
-import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive, loadUserResearch, saveUserResearch } from "./auth.jsx";
+import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
 import { unseenKeys, withSeen } from "./unseen.js";
@@ -252,7 +252,7 @@ const DEFAULT_WATCHLIST = [
 const WATCHLIST_CAP = 170; // DEFAULT_WATCHLIST is 136 entries; leaves headroom for custom additions
 const MARKET_BOARD_CAP = 62; // reserves two API slots for the active primary + paired Lab instruments
 // The named watchlist baskets (AI Infra, Healthcare, Semiconductors, ...), in first-seen order —
-// used to group the full watchlist into the Research Lab's instrument picker.
+// used to group the full watchlist in the instrument pickers.
 const WATCHLIST_CATEGORIES = [...new Set(DEFAULT_WATCHLIST.map((w) => w.cat).filter(Boolean))];
 // Symbols the user has toggled off — fetched for pricing but not rendered as Pulse ticker cards.
 const watchlistHiddenSet = (items) =>
@@ -413,7 +413,7 @@ const FEED_NAMES = new Map();
 const thesisInstrumentConfig = (symbol = DEFAULT_THESIS_INSTRUMENT) => {
   const known = THESIS_INSTRUMENTS.find((item) => item.symbol === symbol);
   if (known) return known;
-  // Any other live-quoted watchlist symbol (e.g. Research Lab picks from a basket outside the core
+  // Any other live-quoted watchlist symbol (a pick from a basket outside the core
   // Thesis Lab set) — synthesize a minimal config rather than silently falling back to SPY.
   const wl = DEFAULT_WATCHLIST.find((item) => item.symbol === symbol);
   if (wl || canBuildOn(symbol)) return { symbol, label: symbol, name: wl?.name || FEED_NAMES.get(symbol) || symbol, futures: null, pointsKey: null, focusLabel: symbol, group: "stock" };
@@ -429,8 +429,7 @@ const THESIS_STOCK_SET = new Set(THESIS_STOCK_TICKERS.map((i) => i.symbol));
 
 // Grouped native <select> for picking a thesis instrument — the standard picker used across the app.
 // `exclude` omits one symbol (e.g. the other options-calculator leg) from the list. `includeWatchlist`
-// appends the named watchlist baskets (AI Infra, Healthcare, ...) as further optgroups, for tools
-// (Research Lab) that can run on any live-quoted symbol, not just the Thesis Lab's tradable set.
+// appends the named watchlist baskets (AI Infra, Healthcare, ...) as further optgroups.
 const InstrumentSelect = ({ value, onChange, className = "bd-in", style, noneLabel, exclude, includeWatchlist = false, hot = null, id, ariaLabel = "Instrument", describedBy }) => (
   <select
     id={id}
@@ -492,7 +491,6 @@ const HISTORY_KEY = "overwatch:history";
 const ARCHIVE_KEY = "overwatch:archive";
 const accountSettingsKey = (userId) => `${SETTINGS_KEY}:${userId || "signed-out"}`;
 const accountArchiveKey = (userId) => `${ARCHIVE_KEY}:${userId || "signed-out"}`;
-const accountResearchKey = (userId) => `overwatch:research:reports:${userId || "signed-out"}`;
 const TAB_KEY = "overwatch:tab";
 // Valid tab ids — layout restore is validated against these so a stale/bad id can't blank the view.
 const LAYOUT_TAB_IDS = ["today", "archives", "pulse", "news", "calendar", "thesis"];
@@ -1079,19 +1077,19 @@ TIMING NOTE: ${timing.timingNote || ""}`;
 
 const DEFAULT_PERSONA = "jack";
 
-// Stored theses/briefs carry the persona name they were generated under, so a rename would surface
+// Stored theses carry the persona name they were generated under, so a rename would surface
 // retired names forever (entries from while "Uncle Jesse" was called the Ghost of Jesse). Map legacy
 // names at display time; stored data is left untouched.
 const LEGACY_PERSONA_NAMES = { "Ghost of Jesse": "Uncle Jesse" };
 const displayPersonaName = (name) => (name && LEGACY_PERSONA_NAMES[name]) || name;
 
 
-// Illustrative library content shown to signed-out visitors so the Thesis Archive / Research Archive
-// aren't empty on first look — a new visitor can see what the Lab tools actually produce before
+// Illustrative library content shown to signed-out visitors so the Thesis Archive
+// isn't empty on first look — a new visitor can see what the Lab tools actually produce before
 // signing in to build their own. Explicitly tagged `_sample: true` (never a real dated call) and
 // `_date: "Sample"` so nothing here is mistaken for a live thesis or goes stale-looking over time.
 // Shown ONLY when the signed-out visitor has no real local archive of their own (see
-// effectiveArchiveHistory/effectiveResearchReports in the Overwatch component) — a returning user's
+// effectiveArchiveHistory in the Overwatch component) — a returning user's
 // own saved-locally entries always take priority.
 const SAMPLE_ARCHIVE = [
   {
@@ -1153,61 +1151,6 @@ const SAMPLE_ARCHIVE = [
     standAside: "If the tape goes parabolic without any pause or pullback, that's not a reason to chase harder — it's a reason to tighten risk, not add it.",
     _instrument: "NVDA", _weights: { technicals: 40, macro: 15, sentiment: 15, positioning: 15, eventRisk: 15 },
     _lean: "bull", _risk: "aggressive", _notes: "", _persona: "jesse", _personaName: "Uncle Jesse",
-  },
-];
-
-const SAMPLE_RESEARCH = [
-  {
-    _id: "sample-research-aapl", _sample: true, _date: "Sample", _time: "",
-    instrument: "AAPL", name: "Apple Inc.",
-    question: "Build the bear case for AAPL right now. The biggest risks, red flags and downside scenarios the market may be underpricing.",
-    headline: "Memory costs, not China, are Apple's real margin risk",
-    verdict: "bearish",
-    summary: "Apple trades at a premium multiple that prices in flawless execution just as input costs break the wrong way — contract DRAM has run up sharply over consecutive quarters, and suppliers are diverting capacity to higher-margin AI memory. The consensus bear case is still China; that's fighting the last war since Apple's China share has actually been improving. The risk the multiple isn't discounting is a gross-margin quarter that misses while the highest-margin Services revenue sits under an antitrust appeal.",
-    keyFindings: [
-      { point: "Apple's trailing P/E sits well above its own 10-year historical median, and above a conservative DCF-based fair value — growth is already priced in.", source: "Illustrative valuation screen" },
-      { point: "Contract DRAM pricing has risen sharply across consecutive quarters as suppliers shift capacity toward higher-margin AI server memory, a structural squeeze rather than a spot spike.", source: "Illustrative supply-chain research" },
-      { point: "The consensus bear case (China weakness) is stale — recent share data shows Apple's China position improving, not deteriorating, which shifts the real risk toward margins rather than demand.", source: "Illustrative market-share research" },
-    ],
-    catalysts: [
-      { when: "Next quarterly print", event: "First clean read on whether price increases are offsetting memory cost inflation", impact: "A gross-margin miss or soft guide is the specific event that could re-rate a rich multiple." },
-      { when: "Ongoing", event: "Appeal proceedings tied to a major Services revenue-share agreement", impact: "Any adverse outcome strikes the highest-margin, highest-multiple part of the business." },
-    ],
-    risks: [
-      "Gross margin compresses as input costs outrun price increases — a rich multiple has little room for a margin miss.",
-      "A move back toward historical average multiples is meaningful downside with no operational catalyst required.",
-      "Consensus still skews bullish and crowded long — limited fresh buying support if sentiment turns.",
-    ],
-    positioning: "Sell-side coverage still skews bullish and the tape sits near highs — the crowd is long and comfortable. Consensus is where crowded trades go to get crowded; the disagreement worth owning is that the market is treating the margin pressure as transitory when the supply-side shift looks structural.",
-    confidence: "medium — the margin-compression logic is well-supported, but timing is not. A rich multiple can stay rich until an actual print forces the issue.",
-    asOf: "Illustrative brief — sample library content, not a live research run.",
-    _sources: [],
-    generatedAt: "Sample entry",
-    _personaName: "Cousin Mike",
-  },
-  {
-    _id: "sample-research-iwm", _sample: true, _date: "Sample", _time: "",
-    instrument: "IWM", name: "iShares Russell 2000 ETF",
-    question: "Build the bull case for a short-term mean-reversion bounce after an extreme oversold reading.",
-    headline: "A top-decile oversold reading argues for a bounce, not a bottom call",
-    verdict: "bullish",
-    summary: "This is a short-term, rules-based read, not a fundamental one: after a sharp multi-day decline, short-term momentum readings reach levels that have historically preceded a reflexive bounce more often than not. The edge here is statistical and time-limited — it says nothing about the intermediate trend, which can still be down. Size and hold time should both be small; this is a probabilistic edge, not a conviction call.",
-    keyFindings: [
-      { point: "A 3-day RSI reading in single digits is a top-decile oversold extreme historically associated with a higher-than-average frequency of a short-term bounce over the following several sessions.", source: "Overwatch quant screen (illustrative)" },
-      { point: "The edge is strongest when the broader trend is neutral-to-up; when the larger trend is firmly down, the same oversold reading has historically produced a smaller and less reliable bounce.", source: "Overwatch quant screen (illustrative)" },
-    ],
-    catalysts: [],
-    risks: [
-      "This is a statistical tendency, not a guarantee — a share of oversold extremes simply keep extending lower.",
-      "If the broader trend is down, the historical edge for this setup is meaningfully weaker.",
-      "Position sizing must reflect that this is a probabilistic short-term edge, not a directional conviction call.",
-    ],
-    positioning: "",
-    confidence: "medium — the statistical tendency is real but modest, and says nothing about the intermediate trend.",
-    asOf: "Illustrative brief — sample library content, not a live research run.",
-    _sources: [],
-    generatedAt: "Sample entry",
-    _personaName: "Professor Lou",
   },
 ];
 
@@ -4818,7 +4761,7 @@ const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = f
    TAB — THESIS LAB
    ================================================================ */
 
-const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, researchReports, setResearchReports, researchViewing, setResearchViewing, notify, auth, onArmAlert = null }) => {
+const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, notify, auth, onArmAlert = null }) => {
   const pillarScores = useMemo(() => computePillarFactorScores({ market, news, points }), [market, news, points]);
   // Nothing generated this session and nothing explicitly recalled — default to the most recent
   // archived thesis (newest-first) rather than an empty prompt, same unwrap as the Library's row click.
@@ -4868,24 +4811,20 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // The Options Calc used to be its own sub-tab; it now lives inline in Synthesis. Migrate any stored
   // "options" view back to Synthesis so a returning user doesn't land on a dead tab.
   useEffect(() => { if (toolView === "options") setToolView("synthesis"); }, [toolView, setToolView]);
-  // Jumping here from the Library's Research Archive always means "go look at this brief" — force
-  // the Research sub-tab open so the brief is actually visible, whatever sub-tab was last active.
-  useEffect(() => { if (researchViewing) setToolView("research"); }, [researchViewing, setToolView]);
   // Symmetric fix for the Thesis Archive: opening a saved (or sample) thesis from the Library or
   // Market Pulse only sets `viewing` — without this, it silently lands on whatever Lab sub-tab was
-  // last active (Research, by default) with the thesis invisible until the visitor manually clicks
-  // the Thesis Lab sub-tab. Force that sub-tab open the same way the research jump already does.
+  // last active with the thesis invisible until the visitor manually clicks
+  // the Thesis Lab sub-tab. Force that sub-tab open.
   useEffect(() => { if (viewing) setToolView("synthesis"); }, [viewing, setToolView]);
   // The Lab's tools. Building the thesis is what the tab is for, so it leads and is the default.
   const TOOL_TABS = [
     { id: "synthesis", label: "Thesis", Icon: Sparkles },
-    { id: "research", label: "Research", Icon: Globe },
     { id: "algo", label: "Algo", Icon: Bot },
   ];
   const toolSeg = (
     <div className="seg" style={{ maxWidth: 720 }} role="tablist" aria-label="Lab tools">
       {TOOL_TABS.map((t) => (
-        <button key={t.id} role="tab" aria-selected={toolView === t.id} className={toolView === t.id ? "on" : ""} onClick={() => setToolView(t.id)}>
+        <button key={t.id} role="tab" aria-selected={(toolView === "algo") === (t.id === "algo")} className={(toolView === "algo") === (t.id === "algo") ? "on" : ""} onClick={() => setToolView(t.id)}>
           <t.Icon size={13} /> {t.label}
         </button>
       ))}
@@ -4942,20 +4881,6 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // Once a thesis is on the tape (or one is loading / errored), split into controls-left + output-right.
   // Before that, the controls ride consolidated across the top instead of leaving a big empty pane.
   const showSplit = !!t || thesis.status === "loading" || thesis.status === "error";
-
-  if (toolView === "research") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {toolSeg}
-        <ResearchLab
-          market={market} points={points} notify={notify} auth={auth}
-          reports={researchReports} setReports={setResearchReports}
-          viewing={researchViewing} setViewing={setResearchViewing}
-          onGoLibrary={onGoLibrary}
-        />
-      </div>
-    );
-  }
 
   if (toolView === "algo") {
     return (
@@ -5649,443 +5574,6 @@ const OUTCOME_META = {
   miss: { label: "MISS", color: "#EF4444" },
   flat: { label: "FLAT", color: "#64748B" },
 };
-/* ---------- Research Library — grounded deep-research harness (Sonnet + web search) ---------- */
-
-// Preloaded research angles. Each builds the actual question from the selected instrument's symbol,
-// so a click drops a real, editable prompt into the box rather than a vague template.
-const RESEARCH_PRESETS = [
-  { label: "What's moving it", q: (s) => `What is moving ${s} right now? Identify the specific news, catalysts or flows driving its price action over the last few sessions.` },
-  { label: "Latest earnings", q: (s) => `Summarize ${s}'s most recent earnings: the headline beats/misses, forward guidance, and how the stock reacted. What changed in the story?` },
-  { label: "Analyst sentiment", q: (s) => `Recent sell-side analyst sentiment on ${s}: upgrades, downgrades and price-target changes in the last few weeks, and the reasoning behind them.` },
-  { label: "Catalyst calendar", q: (s) => `Upcoming catalysts and scheduled events for ${s} over the next 2-4 weeks — earnings, product, regulatory, and the macro prints it's most sensitive to.` },
-  { label: "Bear case", q: (s) => `Build the bear case for ${s} right now. The biggest risks, red flags and downside scenarios the market may be underpricing.` },
-  { label: "Positioning & flow", q: (s) => `Positioning on ${s}: short interest, unusual options activity, institutional flows and overall sentiment. Is the trade crowded?` },
-  { label: "Macro drivers", q: (s) => `What macro drivers most move ${s} (rates, dollar, oil, sector rotation, specific data prints), and what is the current macro setup implying for it?` },
-];
-
-// Compact live-tape grounding string handed to the research prompt so the web work anchors to the
-// desk's real numbers for the instrument rather than starting cold.
-const buildResearchContext = (market, points, instrument) => {
-  const live = deskLiveContext(market, points, instrument);
-  const cfg = live.cfg;
-  const parts = [];
-  if (Number.isFinite(Number(live.spot))) parts.push(`live price ~${fmtNum(live.spot, 2)}`);
-  const t = (market?.tickers || []).find((x) => x.symbol === cfg.symbol);
-  if (t && Number.isFinite(Number(t.changePct))) parts.push(`today ${fmtSigned(t.changePct, 2, "%")}`);
-  const lv = points?.[cfg.pointsKey];
-  if (lv?.pivot) parts.push(`session pivot ${fmtNum(lv.pivot, 2)}`);
-  parts.push(`market session: ${marketSession().label}`);
-  return parts.length ? `${cfg.symbol}: ${parts.join(", ")}.` : "";
-};
-
-const researchVerdictColor = (v) => {
-  const s = String(v || "").toLowerCase();
-  return s.includes("bull") ? C.bull : s.includes("bear") ? C.bear : C.brass;
-};
-
-const ResearchBrief = ({ data }) => {
-  if (!data) return null;
-  const vColor = researchVerdictColor(data.verdict);
-  return (
-    <div className="rl-brief">
-      <div className="rl-brief-head">
-        <span className="chip" style={{ color: vColor, borderColor: vColor + "66", flex: "none", textTransform: "uppercase" }}>{data.verdict || "read"}</span>
-        {data._sample && <span className="chip" title="Illustrative example — sign in to run and save your own" style={{ flex: "none", color: C.brass, borderColor: C.brass + "66" }}>Sample</span>}
-        {data._personaName && <span className="chip" style={{ flex: "none", color: C.brass, borderColor: C.brass + "66" }}>{displayPersonaName(data._personaName)}</span>}
-        <h3 className="rl-headline">{data.headline || `${data.instrument} research`}</h3>
-      </div>
-      {data.summary && <p className="rl-summary">{data.summary}</p>}
-      <div className="rl-meta">
-        {data.confidence && <span><b>Confidence</b> {data.confidence}</span>}
-        {/* The model often starts its asOf string with "as of …" — strip it so the label doesn't stutter. */}
-        {data.asOf && <span><b>As of</b> {String(data.asOf).replace(/^\s*as\s+of\s+/i, "")}</span>}
-      </div>
-
-      {(data.keyFindings || []).length > 0 && (
-        <div className="rl-section">
-          <div className="rl-section-h"><Search size={12} /> Key findings</div>
-          <ul className="rl-findings">
-            {data.keyFindings.map((f, i) => (
-              <li key={i}>
-                <span>{typeof f === "string" ? f : f.point}</span>
-                {f && f.source && <em className="rl-src">{f.source}</em>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {(data.catalysts || []).length > 0 && (
-        <div className="rl-section">
-          <div className="rl-section-h"><CalendarDays size={12} /> Catalysts</div>
-          <ul className="rl-catalysts">
-            {data.catalysts.map((c, i) => (
-              <li key={i}>
-                <b>{c.when || "TBD"}</b> — {c.event}{c.impact ? <em> · {c.impact}</em> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {(data.risks || []).length > 0 && (
-        <div className="rl-section">
-          <div className="rl-section-h" style={{ color: C.bear }}><AlertTriangle size={12} /> Risks</div>
-          <ul className="rl-risks">
-            {data.risks.map((r, i) => <li key={i}>{r}</li>)}
-          </ul>
-        </div>
-      )}
-
-      {data.positioning && (
-        <div className="rl-section">
-          <div className="rl-section-h"><Scale size={12} /> Positioning</div>
-          <p className="rl-positioning">{data.positioning}</p>
-        </div>
-      )}
-
-      {(data._sources || []).length > 0 && (
-        <div className="rl-section">
-          <div className="rl-section-h"><Globe size={12} /> Sources consulted <span className="rl-src-count">{data._sources.length}</span></div>
-          <div className="rl-sources">
-            {data._sources.map((s, i) => (
-              <a key={i} className="rl-source" href={s.url} target="_blank" rel="noreferrer noopener" title={s.url}>
-                <ExternalLink size={11} /> <span className="rl-source-txt">{s.title || s.url}</span>
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const ResearchLab = ({ market, points, notify, auth, reports, setReports, viewing = null, setViewing = null, onGoLibrary = null }) => {
-  const [instrument, setInstrument] = usePersistentState("overwatch:research:instrument", DEFAULT_THESIS_INSTRUMENT);
-  const [question, setQuestion] = useState("");
-  const [run, setRun] = useState({ status: "idle", data: null, error: null });
-  // Voices — optionally write the brief in one of the Synthesis desk's five trader personas instead
-  // of a neutral analyst tone. Off by default so the findings stay a plain sourced brief.
-  const [voicesOn, setVoicesOn] = usePersistentState("overwatch:research:voiceson", false);
-  const [persona, setPersona] = usePersistentState("overwatch:research:persona", DEFAULT_PERSONA);
-  // Single toggle to collapse the run-form column away to the left, same pattern as the Synthesis
-  // Lab's inputs collapse, freeing the full width for reading a brief.
-  const [inputsCollapsed, setInputsCollapsed] = usePersistentState("overwatch:research:inputscollapsed", false);
-  const cfg = thesisInstrumentConfig(instrument);
-  const signedIn = Boolean(auth?.signedIn);
-
-  // Explicitly viewing a saved brief (via nav arrows here, or jumped in from the Library's Research
-  // Archive) wins; otherwise the live run; otherwise the most recent saved brief, same unwrap as the
-  // Synthesis tab defaulting to the latest archived thesis.
-  const viewed = viewing || run.data || reports[0] || null;
-  const showBrief = run.status === "loading" || run.status === "error" || !!viewed;
-  // Nav across the saved reports (newest first) when the currently-viewed brief is one of them.
-  const navIdx = viewed?._id ? reports.findIndex((r) => r._id === viewed._id) : -1;
-  const goReport = (delta) => {
-    if (navIdx < 0 || !setViewing) return;
-    const next = reports[navIdx + delta];
-    if (!next) return;
-    setViewing(run.data && next._id === run.data._id ? null : next);
-  };
-
-  const applyPreset = (p) => { setQuestion(p.q(cfg.symbol)); };
-
-  const doResearch = async () => {
-    const q = question.trim();
-    if (!q) { notify?.("Enter a research question first", "err"); return; }
-    if (!signedIn) { notify?.("Sign in to run deep research", "err"); return; }
-    setViewing?.(null);
-    setRun({ status: "loading", data: null, error: null });
-    try {
-      const token = await auth.getToken();
-      const context = buildResearchContext(market, points, instrument);
-      const trader = voicesOn ? (PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA]) : null;
-      const data = await callDesk("research", "", {
-        instrument: cfg.symbol, name: cfg.name, question: q, context,
-        personaName: trader?.name || "",
-      }, token);
-      const entry = { ...data, _id: uid(), _ts: Date.now(), _date: dateShort(), _time: stampNow(), _personaName: trader?.name || "" };
-      setRun({ status: "ready", data: entry, error: null });
-      setReports((prev) => [entry, ...prev].slice(0, 40));
-      notify?.(`Research brief ready for ${cfg.symbol}`, "ok");
-    } catch (e) {
-      setRun({ status: "error", data: null, error: e?.message || "Research failed" });
-      notify?.("Research run failed", "err");
-    }
-  };
-
-  // Reading (including the illustrative sample briefs shown to a signed-out visitor) needs no
-  // account; only running a NEW brief does (doResearch guards that separately, since it's a metered
-  // API call). So the sign-in wall only blocks signed-out visitors who have nothing to read yet.
-  if (!signedIn && !reports.length) {
-    return (
-      <div className="rl-root">
-        <div className="rl-intro">
-          <Bot size={14} color={C.brass} style={{ flex: "none" }} />
-          <span>A grounded deep-research pass: it runs a live web search harness on your selected instrument and hands back a sourced brief. Sonnet + web search — separate from the thesis desk.</span>
-        </div>
-        <Card icon={Lock} title="Sign in required" sub="Deep research uses metered API calls, so it's tied to your account">
-          <p style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.6, marginTop: 0 }}>
-            Each run fans out to live web search on your behalf, which costs real money per call. Sign in so usage is tracked per account and your saved briefs sync across devices.
-          </p>
-          <GatedSignIn label="Sign in to run deep research" />
-        </Card>
-      </div>
-    );
-  }
-
-  return (
-    <div className="rl-root">
-      <div className="rl-intro">
-        <Bot size={14} color={C.brass} style={{ flex: "none" }} />
-        <span>A grounded deep-research pass: it runs a live web search harness on your selected instrument and hands back a sourced brief. Sonnet + web search — separate from the thesis desk.</span>
-      </div>
-
-      <button
-        className="btn btn-ghost btn-sm"
-        style={{ alignSelf: "flex-start" }}
-        onClick={() => setInputsCollapsed((v) => !v)}
-        title={inputsCollapsed ? "Show the research inputs" : "Collapse the research inputs"}
-      >
-        {inputsCollapsed ? <><PanelLeftOpen size={13} /> Show inputs</> : <><PanelLeftClose size={13} /> Collapse inputs</>}
-      </button>
-
-      <div className="grid g-research" style={{ alignItems: "start", gap: 14, gridTemplateColumns: inputsCollapsed ? "0px 1fr" : undefined, columnGap: inputsCollapsed ? 0 : undefined }}>
-        {inputsCollapsed ? (
-          <div style={{ width: 0, overflow: "hidden" }} />
-        ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
-        <Card icon={Globe} title="Run deep research" sub="Pick an instrument, choose an angle or write your own">
-          <div className="lab-field" style={{ marginTop: 0 }}>
-            <span className="lab-label">Instrument</span>
-            <InstrumentSelect value={instrument} onChange={(s) => setInstrument(s)} includeWatchlist ariaLabel="Research instrument" />
-          </div>
-          <div className="lab-field">
-            <span className="lab-label">Research angles</span>
-            <div className="rl-presets">
-              {RESEARCH_PRESETS.map((p) => (
-                <button key={p.label} className="rl-preset" onClick={() => applyPreset(p)} title={p.q(cfg.symbol)}>{p.label}</button>
-              ))}
-            </div>
-          </div>
-          <div className="lab-field">
-            <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-              <button
-                onClick={() => setVoicesOn((v) => !v)}
-                style={{ width: 38, height: 22, borderRadius: 22, border: "none", background: voicesOn ? C.brass : "var(--line2)", position: "relative", flex: "none", cursor: "pointer", transition: ".2s" }}
-                title="Write the brief in one of the desk's five trader voices"
-                aria-pressed={voicesOn}
-              >
-                <span style={{ position: "absolute", top: 2.5, left: voicesOn ? 18 : 2.5, width: 17, height: 17, borderRadius: "50%", background: "#0c0f14", transition: ".2s" }} />
-              </button>
-              <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
-                <b style={{ color: "var(--text)" }}>Voices</b> — {voicesOn
-                  ? <>the brief is written in <span style={{ color: C.brass }}>{(PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA]).name}</span>'s voice and lens.</>
-                  : "a neutral desk analyst writes the brief."}
-              </span>
-            </div>
-            {voicesOn && (
-              <select className="bd-in" style={{ marginTop: 9 }} value={persona} onChange={(e) => setPersona(e.target.value)}>
-                {Object.entries(PERSONAS).map(([id, p]) => (
-                  <option key={id} value={id}>{p.name} — {p.style}</option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div className="lab-field">
-            <span className="lab-label">Prompt — edit freely or write your own</span>
-            <textarea
-              className="bd-ta"
-              style={{ minHeight: 96 }}
-              placeholder={`e.g. What's the latest on ${cfg.symbol}'s earnings and how did the Street react?`}
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-            />
-          </div>
-          <button
-            className="btn btn-brass"
-            style={{ width: "100%", justifyContent: "center", marginTop: 4, padding: "12px" }}
-            onClick={doResearch}
-            disabled={run.status === "loading" || !question.trim() || !signedIn}
-            title={signedIn ? undefined : "Sign in to run deep research — metered API calls are tied to your account"}
-          >
-            {run.status === "loading" ? <><RefreshCw size={15} className="spin" /> Researching {cfg.symbol}…</> : <><Search size={15} /> Run deep research</>}
-          </button>
-          <div style={{ fontSize: 11, color: C.muted, marginTop: 9, lineHeight: 1.5 }}>
-            {signedIn
-              ? "Bounded to a single web-search pass so it fits the desk's serverless budget — expect ~20-50s. Every brief is saved to your Research Archive in the Library, synced to your account."
-              : "The briefs shown here are illustrative samples. Sign in to run your own live research."}
-          </div>
-        </Card>
-        </div>
-        )}
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {viewing && (
-            <div className="card" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 15px" }}>
-              <BookMarked size={14} color={C.brass} />
-              <span style={{ fontSize: 12.5, color: C.muted }}>Viewing archived brief — {viewing._date} · {viewing._time}</span>
-              <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-                {onGoLibrary && <button className="btn btn-sm" onClick={onGoLibrary}><History size={13} /> Back to library</button>}
-                <button className="btn btn-sm" onClick={() => setViewing?.(null)}>Back to latest</button>
-              </span>
-            </div>
-          )}
-          <Card
-            icon={Search}
-            title={viewed ? `${viewed.instrument} brief` : "Research brief"}
-            sub={viewed ? `${viewed.question}`.slice(0, 90).trimEnd() + (`${viewed.question}`.length > 90 ? "…" : "") : "Your sourced findings land here"}
-            tools={reports.length > 1 && navIdx >= 0 && (
-              <span className="th-nav" style={{ marginBottom: 0 }}>
-                <span className="th-nav-pos">{navIdx + 1} / {reports.length}</span>
-                <button className="btn btn-ghost btn-sm" disabled={navIdx <= 0} onClick={() => goReport(-1)} title="Newer brief"><ChevronUp size={15} /></button>
-                <button className="btn btn-ghost btn-sm" disabled={navIdx >= reports.length - 1} onClick={() => goReport(1)} title="Older brief"><ChevronDown size={15} /></button>
-              </span>
-            )}
-          >
-            {run.status === "loading" && <LoadingBlock lines={4} msg={`Searching the web for ${cfg.symbol}…`} />}
-            {run.status === "error" && <ErrBlock msg={run.error} onRetry={doResearch} />}
-            {showBrief && viewed && <ResearchBrief data={viewed} />}
-            {!showBrief && (
-              <EmptyState icon={Globe} title="No research yet" body="Pick an instrument and an angle, then run the harness. It searches the live web and returns a sourced brief — verdict, findings, catalysts and risks." />
-            )}
-          </Card>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// Research Archive — the Research Lab's saved-briefs list, relocated to the Library so the workflow
-// stays browse-focused there (mirrors the Thesis Archive split: build in the Lab, review in the
-// Library). Self-contained: syncs its own copy of the same account-scoped report list Research Lab
-// writes to (loadUserResearch/saveUserResearch), same pattern CloudNewsletterList already uses.
-// Normalize a pasted brief (single object or array) into a library entry, mirroring the shape the
-// Research Lab's generate path saves (line ~5522). Used by the manual import — the recovery path for
-// a brief produced outside the app (e.g. a run that was billed but timed out before it could save).
-const VERDICTS = ["bullish", "bearish", "neutral", "mixed"];
-const normalizeImportedBrief = (raw) => {
-  const list = Array.isArray(raw) ? raw : [raw];
-  const out = [];
-  for (const b of list) {
-    if (!b || typeof b !== "object" || Array.isArray(b)) continue;
-    if (!b.headline && !b.summary && !b.question) continue; // not a brief
-    out.push({
-      instrument: String(b.instrument || "").toUpperCase().slice(0, 12) || "—",
-      name: String(b.name || ""),
-      question: String(b.question || ""),
-      headline: String(b.headline || ""),
-      verdict: VERDICTS.includes(b.verdict) ? b.verdict : "neutral",
-      summary: String(b.summary || ""),
-      keyFindings: Array.isArray(b.keyFindings) ? b.keyFindings : [],
-      catalysts: Array.isArray(b.catalysts) ? b.catalysts : [],
-      risks: Array.isArray(b.risks) ? b.risks : [],
-      positioning: String(b.positioning || ""),
-      confidence: String(b.confidence || ""),
-      asOf: String(b.asOf || ""),
-      _sources: Array.isArray(b._sources) ? b._sources : [],
-      generatedAt: String(b.generatedAt || ""),
-      _id: b._id || uid(),
-      _ts: Number.isFinite(Number(b._ts)) ? Number(b._ts) : Date.now(),
-      _date: b._date || dateShort(),
-      _time: b._time || stampNow(),
-      _personaName: String(b._personaName || ""),
-      _imported: true,
-    });
-  }
-  return out;
-};
-
-const ResearchArchiveTab = ({ auth, reports, setReports, onOpenReport }) => {
-  const signedIn = Boolean(auth?.signedIn);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importText, setImportText] = useState("");
-  const [importErr, setImportErr] = useState("");
-
-  const deleteReport = (id) => {
-    setReports((prev) => prev.filter((r) => r._id !== id));
-  };
-
-  const doImport = () => {
-    setImportErr("");
-    let raw;
-    try { raw = JSON.parse(importText); }
-    catch { setImportErr("That isn't valid JSON — paste the full brief object."); return; }
-    const entries = normalizeImportedBrief(raw);
-    if (!entries.length) { setImportErr("No brief found in that JSON (needs at least a headline, summary or question)."); return; }
-    setReports((prev) => [...entries, ...prev].slice(0, 40));
-    setImportText("");
-    setImportOpen(false);
-  };
-
-  if (!signedIn && !reports.length) {
-    return (
-      <Card icon={Lock} title="Sign in required" sub="Research briefs are tied to your account">
-        <p style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.6, marginTop: 0 }}>
-          Sign in to see the deep-research briefs you've run in the Research Lab, synced across devices.
-        </p>
-        <GatedSignIn label="Sign in to view your research archive" />
-      </Card>
-    );
-  }
-
-  return (
-    <Card
-      icon={BookMarked}
-      title={signedIn ? "Research Archive" : "User Research Lab Archive"}
-      sub={signedIn ? (reports.length ? `${reports.length} saved brief${reports.length === 1 ? "" : "s"} — newest first, synced to your account` : "No saved briefs yet") : "Sample briefs showing what the Research Lab produces — they won't carry into your account; your own briefs land here once you sign in"}
-      tools={
-        signedIn && (
-          <button className="btn btn-ghost btn-sm" title="Paste a research brief JSON to add it to your library (recovers a brief that was generated but never saved)" onClick={() => { setImportOpen((v) => !v); setImportErr(""); }}>
-            <BookMarked size={12} /> Import brief
-          </button>
-        )
-      }
-    >
-      {importOpen && signedIn && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12, padding: 12, border: "1px solid var(--line)", borderRadius: 10, background: "var(--panel2)" }}>
-          <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
-            Paste a research brief JSON below to add it to your library. It saves to your account and syncs like any generated brief.
-          </div>
-          <textarea
-            className="bd-ta"
-            style={{ minHeight: 120, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 11.5 }}
-            placeholder='{"instrument":"AAPL","verdict":"bearish","headline":"...","summary":"...", ...}'
-            value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-          />
-          {importErr && <div className="err" role="status"><AlertTriangle size={14} color={C.bear} /><span>{importErr}</span></div>}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn-brass btn-sm" onClick={doImport} disabled={!importText.trim()}><BookMarked size={12} /> Add to library</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setImportOpen(false); setImportText(""); setImportErr(""); }}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {!reports.length && (
-        <div style={{ color: C.muted, fontSize: 12.5 }}>Every deep-research brief you run in the Research Lab lands here automatically.</div>
-      )}
-      <div className="hist-scroll" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 648, overflowY: "auto" }}>
-        {reports.map((r) => {
-          const vColor = researchVerdictColor(r.verdict);
-          return (
-            <div key={r._id} className="hist-row">
-              <button className="hist-row-open" onClick={() => onOpenReport?.(r)} aria-label={`Open research brief: ${r.headline || r.question}`}>
-                <span className="mono hist-date" style={{ fontSize: 10.5, color: C.muted, minWidth: 120, flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{r._time ? `${r._date} · ${r._time}` : r._date}</span>
-                <span className="chip" style={{ flex: "none", fontSize: 10 }}>{r.instrument}</span>
-                {r._sample && <span className="chip" title="Illustrative example — sign in to run and save your own" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }}>Sample</span>}
-                <span className="chip" style={{ color: vColor, borderColor: vColor + "66", flex: "none", fontSize: 10, textTransform: "uppercase" }}>{r.verdict || "read"}</span>
-                {r._personaName && <span className="chip" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }}>{displayPersonaName(r._personaName)}</span>}
-                <span className="hist-title" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, color: "var(--text)" }}>{r.headline || r.question}</span>
-              </button>
-              {!r._sample && <button className="btn btn-ghost btn-sm" style={{ flex: "none" }} title="Delete" aria-label={`Delete research brief: ${r.headline || r.question}`} onClick={(e) => { e.stopPropagation(); deleteReport(r._id); }}><Trash2 size={12} /></button>}
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
-};
-
 /* ---------------- Desk-lead scoreboard ---------------- */
 
 // The audit's "one that matters most": the desk already grades every thesis at the close and logs
@@ -6239,14 +5727,10 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
 const ArchiveTab = ({
   notify = null,
   archiveHistory,
-  researchReports,
-  setResearchReports,
   viewing,
   setViewing,
   onDeleteEntry,
   onGoThesis,
-  onGoResearch,
-  setResearchViewing,
   inSplit = false,
   auth = null,
   reloadToken = 0,
@@ -6277,10 +5761,8 @@ const ArchiveTab = ({
   // open by default before this became tabbed.
   const [libTab, setLibTab] = usePersistentState("overwatch:library:toolview", "journal");
   useSubViewEvent("library", setLibTab);
-  // Academy was retired — migrate anyone whose stored view still points at the dead tab back to the
-  // Journal. (Research itself lives in the Thesis Lab; "researcharchive" here is just its saved-briefs
-  // list, a distinct tab from the old pre-move "research" id, so it's not part of this migration.)
-  useEffect(() => { if (libTab === "academy") setLibTab("journal"); }, [libTab, setLibTab]);
+  // A stored view that points at a section that no longer exists goes back to the Journal.
+  useEffect(() => { if (libTab === "academy" || libTab === "researcharchive") setLibTab("journal"); }, [libTab, setLibTab]);
   // Re-clicking the Jack's Journal tab while it's already active closes any open letter — bump a token
   // the reader listens on, so tapping the tab is a second way to get back to the list.
   const [journalCloseToken, setJournalCloseToken] = useState(0);
@@ -6298,7 +5780,6 @@ const ArchiveTab = ({
   const LIB_TABS = [
     { id: "journal", label: "Jack's Journal", Icon: Mail },
     { id: "archive", label: signedIn ? "Thesis Archive" : "User Thesis Lab Archive", Icon: History },
-    { id: "researcharchive", label: signedIn ? "Research Archive" : "User Research Lab Archive", Icon: BookMarked },
     { id: "scoreboard", label: "Scoreboard", Icon: Trophy },
   ];
   const libSeg = (
@@ -6406,9 +5887,6 @@ const ArchiveTab = ({
         </Card>
       )}
 
-      {libTab === "researcharchive" && (
-        <ResearchArchiveTab auth={auth} reports={researchReports} setReports={setResearchReports} onOpenReport={(r) => { setResearchViewing?.(r); onGoResearch?.(); }} />
-      )}
     </div>
   );
 };
@@ -6596,10 +6074,10 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
         {view === "team" && (
           <>
             <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.6, marginBottom: 16 }}>
-              Five desk leads can run your synthesis and research. Picking one does two things: their lens
+              Five desk leads can run your synthesis. Picking one does two things: their lens
               <b style={{ color: "var(--text)" }}> tilts the pillar weighting</b> (the chips below show what each leans on and discounts, folded
               on top of your own sliders), and the call is <b style={{ color: "var(--text)" }}>written in their voice</b> — same data, different
-              discipline. Pick them under Desk lead in the Thesis Lab, or via Voices in the Research Lab.
+              discipline. Pick them in the Thesis Lab under "Who makes the call".
             </div>
             {Object.entries(PERSONAS).map(([id, p]) => {
               const tilt = PERSONA_TILT[id] || {};
@@ -7019,7 +6497,7 @@ const DeskNotesDrawer = ({ open, onClose, notes, setNotes, notify, onGoThesis })
 
 /* ---------------- Command palette (⌘K) ---------------- */
 
-// Global search across everything the desk holds — instruments, saved theses, research briefs and
+// Global search across everything the desk holds — instruments, saved theses and
 // wire headlines (audit roadmap: "nothing in this app is searchable today"). Substring match on
 // every whitespace-separated token; grouped results; full keyboard control.
 const CommandPalette = ({ open, onClose, actions }) => {
@@ -7055,7 +6533,7 @@ const CommandPalette = ({ open, onClose, actions }) => {
         <input
           ref={inputRef}
           className="cmdk-input"
-          placeholder="Search instruments, theses, briefs, headlines…"
+          placeholder="Search instruments, theses, headlines…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -7584,11 +7062,7 @@ export default function Overwatch() {
   const unsavedTheses = useRef([]);
   const cloudLibrary = (data) => keepUnsaved(sanitizeArchive(data), unsavedTheses.current);
   const [archiveHistory, setArchiveHistory] = useState([]);
-  const [researchReports, setResearchReports] = useState([]);
   const [viewing, setViewing] = useState(null);
-  // Which saved research brief is being reviewed — set either by paging through the Research Lab's
-  // own nav arrows, or by clicking a row in the Library's Research Archive (which also jumps here).
-  const [researchViewing, setResearchViewing] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promoOpen, setPromoOpen] = useState(false);
@@ -7650,25 +7124,22 @@ export default function Overwatch() {
   }, []);
   const autoSyncStarted = useRef(false);
   const archiveSaveTimer = useRef(null);
-  const researchSaveTimer = useRef(null);
   const storageOk = storageAvailable();
 
   // Auth + per-user cloud sync (Phase 2). Signed-out (or Clerk-disabled) → local storage only.
   const auth = useAuthSync();
   // A signed-out visitor with no archive of their own sees illustrative sample content instead of an
   // empty library, so the Lab tools' output is visible before signing in. Never touches real state —
-  // setArchiveHistory/setResearchReports always operate on the actual (empty, for a fresh signed-out
+  // setArchiveHistory always operates on the actual (empty, for a fresh signed-out
   // visitor) state, so deleting/interacting with a sample row is a harmless no-op, not data loss. Any
   // real local or cloud data always takes priority the moment it exists.
   const showSampleLibrary = CLERK_ENABLED && !auth.signedIn;
   const effectiveArchiveHistory = showSampleLibrary && !archiveHistory.length ? SAMPLE_ARCHIVE : archiveHistory;
-  const effectiveResearchReports = showSampleLibrary && !researchReports.length ? SAMPLE_RESEARCH : researchReports;
   const cloudHydrated = useRef(null); // authenticated user id once that account has hydrated
-  const cloudRevisions = useRef({ settings: null, archive: null, research: null });
+  const cloudRevisions = useRef({ settings: null, archive: null });
   const cloudWriteQueues = useRef({
     settings: { running: false, pending: null },
     archive: { running: false, pending: null },
-    research: { running: false, pending: null },
   });
   const cloudSaveTimer = useRef(null);
   const prevUserId = useRef(null); // detect sign-out and in-place account switches
@@ -7812,26 +7283,22 @@ export default function Overwatch() {
     cloudHydrated.current = null;
     setCloudSync({ status: "loading", at: null, error: null });
     (async () => {
-      const [cachedSettings, cachedArchive, cachedResearch] = await Promise.all([
+      const [cachedSettings, cachedArchive] = await Promise.all([
         loadStored(accountSettingsKey(userId), null),
         loadStored(accountArchiveKey(userId), []),
-        loadStored(accountResearchKey(userId), []),
       ]);
       if (cancelled) return;
       if (cachedSettings) applyLoadedSettings(cachedSettings);
       setArchiveHistory(sanitizeArchive(cachedArchive));
-      setResearchReports(sanitizeArchive(cachedResearch));
 
-      const [settingsResult, archiveResult, researchResult] = await Promise.all([
+      const [settingsResult, archiveResult] = await Promise.all([
         loadUserSettings(auth.getToken),
         loadUserArchive(auth.getToken),
-        loadUserResearch(auth.getToken),
       ]);
       if (cancelled) return;
       cloudRevisions.current = {
         settings: settingsResult.revision ?? null,
         archive: archiveResult.revision ?? null,
-        research: researchResult.revision ?? null,
       };
 
       if (settingsResult.status === "ok") applyLoadedSettings(settingsResult.data);
@@ -7849,14 +7316,6 @@ export default function Overwatch() {
         setArchiveHistory(seed);
         const saved = await saveUserArchive(auth.getToken, seed, archiveResult.revision ?? null);
         cloudRevisions.current.archive = saved.revision;
-      }
-
-      if (researchResult.status === "ok") setResearchReports(sanitizeArchive(researchResult.data));
-      else if (researchResult.status === "not-found") {
-        const seed = sanitizeArchive(cachedResearch);
-        setResearchReports(seed);
-        const saved = await saveUserResearch(auth.getToken, seed, researchResult.revision ?? null);
-        cloudRevisions.current.research = saved.revision;
       }
 
       if (cancelled) return;
@@ -7916,25 +7375,6 @@ export default function Overwatch() {
     return () => { if (archiveSaveTimer.current) clearTimeout(archiveSaveTimer.current); };
   }, [storageReady, archiveHistory, auth.signedIn, auth.userId]);
 
-  useEffect(() => {
-    if (!storageReady || !auth.signedIn || !auth.userId) return;
-    saveStored(accountResearchKey(auth.userId), researchReports);
-    if (researchSaveTimer.current) clearTimeout(researchSaveTimer.current);
-    researchSaveTimer.current = setTimeout(() => {
-      if (cloudHydrated.current !== auth.userId) return;
-      const snapshot = researchReports;
-      enqueueCloudWrite("research", {
-        userId: auth.userId,
-        save: (revision) => saveUserResearch(auth.getToken, snapshot, revision),
-        load: () => loadUserResearch(auth.getToken),
-        applyLatest: setResearchReports,
-        conflictMessage: "Research changed on another device; the latest account copy was loaded.",
-        errorMessage: "Research save failed",
-        });
-    }, 1500);
-    return () => { if (researchSaveTimer.current) clearTimeout(researchSaveTimer.current); };
-  }, [storageReady, researchReports, auth.signedIn, auth.userId]);
-
   /* On sign-out or in-place account switch, wipe synced data from memory before the next identity
      hydrates. Account-scoped browser caches remain isolated and are never shown to another user. */
   useEffect(() => {
@@ -7950,8 +7390,6 @@ export default function Overwatch() {
       setRisk("balanced");
       setDeskTools(DEFAULT_DESK_TOOLS);
       setArchiveHistory([]);
-      setResearchReports([]);
-      setResearchViewing(null);
       setTab("today");
       setSplitTab(null);
     }
@@ -8036,7 +7474,7 @@ export default function Overwatch() {
     : null;
 
   // The header's refresh used to pull only the three live feeds (market / news / points), so the
-  // Library kept showing whatever it hydrated with at mount — a thesis or brief saved on another
+  // Library kept showing whatever it hydrated with at mount — a thesis saved on another
   // device, or a newly published journal letter, appeared only after a hard reload. Refresh now
   // re-pulls the stored content too. Bumping the token is what makes Jack's Journal (a shared cloud
   // list owned by its own component) re-fetch.
@@ -8046,21 +7484,14 @@ export default function Overwatch() {
     // Signed out there is no cloud copy — the token above still refreshes the shared journal.
     if (!auth.signedIn || !auth.userId || cloudHydrated.current !== auth.userId) return true;
     try {
-      const [archiveResult, researchResult] = await Promise.all([
-        loadUserArchive(auth.getToken),
-        loadUserResearch(auth.getToken),
-      ]);
+      const archiveResult = await loadUserArchive(auth.getToken);
       // Adopt the server's revision along with its data, so the debounced writer versions its next
       // save against what we just read instead of a stale revision it would have to retry.
       if (archiveResult.status === "ok") {
         setArchiveHistory(cloudLibrary(archiveResult.data));
         cloudRevisions.current.archive = archiveResult.revision ?? cloudRevisions.current.archive;
       }
-      if (researchResult.status === "ok") {
-        setResearchReports(sanitizeArchive(researchResult.data));
-        cloudRevisions.current.research = researchResult.revision ?? cloudRevisions.current.research;
-      }
-      return archiveResult.status !== "error" && researchResult.status !== "error";
+      return archiveResult.status !== "error";
     } catch {
       return false; // the live-feed half of the sync still reports its own result
     }
@@ -8521,7 +7952,7 @@ export default function Overwatch() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  // Everything the palette can reach: instruments (catalog-wide), saved theses, research briefs,
+  // Everything the palette can reach: instruments (catalog-wide), saved theses,
   // and the current wire. Rebuilt only when a source actually changes.
   const paletteActions = useMemo(() => {
     const acts = [];
@@ -8536,14 +7967,11 @@ export default function Overwatch() {
       if (!t?.headline) continue;
       acts.push({ id: `t-${e._id}`, group: "Thesis", label: t.headline, sub: `${t.instrument || "SPX"} · ${archiveStamp(e)}`, run: () => { setViewing(e._type === "newsletter" ? e._thesis || e : e); setTab("thesis"); } });
     }
-    for (const r of researchReports) {
-      acts.push({ id: `r-${r._id}`, group: "Brief", label: r.headline || r.question || r.instrument, sub: `${r.instrument}${r._personaName ? ` · ${displayPersonaName(r._personaName)}` : ""}`, run: () => { setResearchViewing(r); setTab("thesis"); } });
-    }
     for (const h of (news.data?.headlines || []).slice(0, 60)) {
       acts.push({ id: `h-${h.title}`, group: "Headline", label: h.title, sub: `${h.source} · ${h.timeAgo}`, run: () => { if (h.url) { try { window.open(h.url, "_blank", "noopener"); } catch { /* popup blocked */ } } else setTab("news"); } });
     }
     return acts;
-  }, [archiveHistory, researchReports, news.data]);
+  }, [archiveHistory, news.data]);
 
   // --- talk to the desk (voice) ---
   // What a desk lead "sees" when you talk to them: a bounded snapshot of the board, today's call,
@@ -8566,7 +7994,6 @@ export default function Overwatch() {
           const x = e._type === "newsletter" ? e._thesis || e : e;
           return { id: e._id, date: archiveStamp(e), by: displayPersonaName(e._personaName) || "Jack", inst: x.instrument || "SPX", bias: x.bias, headline: String(e.headline || x.headline || "").slice(0, 110), ...(e._sample ? { sample: true } : {}) };
         }),
-        briefs: researchReports.filter((r) => r._id).slice(0, 8).map((r) => ({ id: r._id, date: r._date, inst: r.instrument, verdict: r.verdict, headline: String(r.headline || r.question || "").slice(0, 110) })),
         thesisBlocked: generateBlockedReason
           || (!anyData ? "the desk feeds haven't synced yet" : thesis.status === "loading" ? "a build is already running" : ""),
       },
@@ -8726,8 +8153,8 @@ export default function Overwatch() {
       case "view": {
         const [area, sub] = String(a.view).split("-");
         if (["today", "pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
-        else if (area === "lab") { subView("thesis", { research: "research", algo: "algo", thesis: "synthesis" }[sub] || "synthesis"); setTab("thesis"); }
-        else if (area === "library") { subView("library", { journal: "journal", theses: "archive", research: "researcharchive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
+        else if (area === "lab") { subView("thesis", sub === "algo" ? "algo" : "synthesis"); setTab("thesis"); }
+        else if (area === "library") { subView("library", { journal: "journal", theses: "archive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
         else if (a.view === "alerts") setAlertsOpen(true);
         else if (a.view === "notes") setNotesOpen(true);
         else if (a.view === "settings") setSettingsOpen(true);
@@ -8739,11 +8166,6 @@ export default function Overwatch() {
       case "thesis": {
         const e = archiveHistory.find((x) => x._id === a.id);
         if (e) { setViewing(e._type === "newsletter" ? e._thesis || e : e); subView("thesis", "synthesis"); setTab("thesis"); }
-        break;
-      }
-      case "brief": {
-        const r = researchReports.find((x) => x._id === a.id);
-        if (r) { setResearchViewing(r); subView("thesis", "research"); setTab("thesis"); }
         break;
       }
       case "alert":
@@ -8863,8 +8285,6 @@ export default function Overwatch() {
             deskTools={deskTools} setDeskTools={setDeskTools}
             market={market.data} news={news.data} points={points.data}
             onGoLibrary={() => nav("archives")}
-            researchViewing={researchViewing} setResearchViewing={setResearchViewing}
-            researchReports={effectiveResearchReports} setResearchReports={setResearchReports}
             notify={notify}
             auth={auth}
             onArmAlert={armAlert}
@@ -8875,14 +8295,10 @@ export default function Overwatch() {
           <ArchiveTab
             notify={notify}
             archiveHistory={effectiveArchiveHistory}
-            researchReports={effectiveResearchReports}
-            setResearchReports={setResearchReports}
             viewing={viewing}
             setViewing={setViewing}
             onDeleteEntry={deleteArchiveEntry}
             onGoThesis={() => nav("thesis")}
-            onGoResearch={() => nav("thesis")}
-            setResearchViewing={setResearchViewing}
             inSplit={splitOn}
             auth={auth}
             reloadToken={libraryReloadToken}
@@ -8972,7 +8388,7 @@ export default function Overwatch() {
               <span className="hdr-badge" style={hitCount ? { background: C.bear } : undefined}>{hitCount || armedCount}</span>
             )}
           </button>
-          <button className="btn btn-ghost" onClick={() => setPaletteOpen(true)} title="Search the desk — instruments, theses, briefs, headlines (Ctrl/Cmd+K)" aria-label="Search the desk">
+          <button className="btn btn-ghost" onClick={() => setPaletteOpen(true)} title="Search the desk — instruments, theses, headlines (Ctrl/Cmd+K)" aria-label="Search the desk">
             <Search size={16} />
           </button>
           <button className="btn btn-ghost" onClick={() => setNotesOpen(true)} title="Desk notes — pinned headlines and notes feed the next thesis" aria-label="Desk notes" style={{ position: "relative" }}>

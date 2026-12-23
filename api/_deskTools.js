@@ -4,7 +4,7 @@
 //
 // Every tool here is a client action: the server checks the request against the desk snapshot the
 // app sent with this turn, then streams an `action` event that the app carries out at once. Because
-// the snapshot lists what actually exists right now (the instruments, the saved theses, the briefs,
+// the snapshot lists what actually exists right now (the instruments, the saved theses,
 // the live prices), a lead can only open things that are really there, and a request that doesn't
 // fit comes back to the model as a tool error it can recover from, instead of a silent no-op.
 
@@ -13,12 +13,10 @@ export const VIEWS = Object.freeze({
   pulse: "Market Pulse — the board, breadth, sector rotation, sentiment",
   news: "News Intel — the wire",
   calendar: "Calendar — economic events and earnings",
-  "lab-research": "Research Lab — deep research briefs",
   "lab-algo": "Algo Lab — the backtester and live signal",
   "lab-thesis": "Thesis Lab — today's thesis and its inputs",
   "library-journal": "Jack's Journal — the published letters",
   "library-theses": "Thesis Archive — every saved thesis",
-  "library-research": "Research Archive — saved research briefs",
   "library-scoreboard": "Scoreboard — each desk lead's graded record",
   alerts: "Price alerts panel",
   notes: "Desk notes panel",
@@ -42,11 +40,6 @@ export const DESK_TOOLS = Object.freeze([
   {
     name: "open_thesis",
     description: "Open a saved thesis in the Thesis Lab. Use an id from nav.theses in the desk snapshot (match by date, instrument, lead or headline).",
-    input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-  },
-  {
-    name: "open_brief",
-    description: "Open a saved research brief in the Research Lab. Use an id from nav.briefs in the desk snapshot.",
     input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
@@ -124,13 +117,11 @@ export function runDeskTool(name, input, { context, lead }) {
       if (!SYMBOL.test(symbol) || !known.includes(symbol)) return fail(`"${symbol}" isn't a Lab instrument. Choose from: ${known.join(", ") || "(none listed)"}.`);
       return done({ action: "instrument", symbol }, `The Lab's focus is now ${symbol}.`);
     }
-    case "open_thesis":
-    case "open_brief": {
+    case "open_thesis": {
       const id = str(args.id, 80);
-      const key = name === "open_thesis" ? "theses" : "briefs";
-      const entry = navList(context, key).find((e) => e?.id === id);
-      if (!ID.test(id) || !entry) return fail(`No saved ${name === "open_thesis" ? "thesis" : "brief"} with id "${id}". Use an id from nav.${key}.`);
-      return done({ action: name === "open_thesis" ? "thesis" : "brief", id }, `Opened: ${String(entry.headline || entry.h || id).slice(0, 120)}.`);
+      const entry = navList(context, "theses").find((e) => e?.id === id);
+      if (!ID.test(id) || !entry) return fail(`No saved thesis with id "${id}". Use an id from nav.theses.`);
+      return done({ action: "thesis", id }, `Opened: ${String(entry.headline || entry.h || id).slice(0, 120)}.`);
     }
     case "arm_alert": {
       const symbol = str(args.symbol, 12).toUpperCase();

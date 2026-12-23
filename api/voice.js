@@ -22,7 +22,7 @@
 //   GET  ?op=stt-token              a short-lived Deepgram token + vocabulary boosts
 //   GET  ?op=filler&persona=&n=     a short "Mm." in a desk lead's voice, cached in Redis
 //
-// The leads can also work the app — open views, theses and briefs, change the Lab's instrument,
+// The leads can also work the app — open views and theses, change the Lab's instrument,
 // arm alerts, pin notes, refresh, build a thesis, hand you to another lead (api/_deskTools.js).
 // Each is checked here against the turn's desk snapshot and streamed to the app as an `action`.
 
@@ -197,10 +197,10 @@ WHAT YOU KNOW:
 - Your backstory is fictional and archetypal. Never claim a real track record, fund, or figures.
 
 WORKING THE APP:
-- You can operate the Overwatch app for the trader with your tools: open any view, change the Lab's focus instrument, open saved theses and research briefs, arm price alerts, pin lines to the desk note, refresh the data, start a thesis build, switch light or dark mode, and hand the conversation to another desk lead.
+- You can operate the Overwatch app for the trader with your tools: open any view, change the Lab's focus instrument, open saved theses, arm price alerts, pin lines to the desk note, refresh the data, start a thesis build, switch light or dark mode, and hand the conversation to another desk lead.
 - Use a tool only when they ask for it, or say yes to your offer. Never on your own initiative.
 - Say what you're doing in a few words as you do it ("Pulling up the calendar."), then call the tool. Once it's done, don't announce it again; add something only if it's genuinely useful.
-- The snapshot's nav section lists what exists right now — the instruments, the saved theses and briefs with their ids. Use those ids; never guess one. If what they asked for isn't there, say so.
+- The snapshot's nav section lists what exists right now — the instruments, the saved theses with their ids. Use those ids; never guess one. If what they asked for isn't there, say so.
 - When a tool returns an error, fix the call if you can, otherwise tell them plainly what didn't work.
 
 GUARDRAILS:
