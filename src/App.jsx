@@ -4615,29 +4615,16 @@ const PayoffChart = ({ payoff, lo, hi, spot, markers = [], title }) => {
   );
 };
 
-const FeedToggle = ({ on, onToggle, summary }) => (
-  <div className="card" style={{ display: "flex", alignItems: "center", gap: 13, padding: "12px 16px" }}>
-    <button
-      onClick={() => onToggle(!on)}
-      style={{ width: 40, height: 23, borderRadius: 23, border: "none", background: on ? C.brass : "var(--line2)", position: "relative", flex: "none", cursor: "pointer", transition: ".2s" }}
-      title="Feed these structures into the AI thesis"
-    >
-      <span style={{ position: "absolute", top: 2.5, left: on ? 19 : 2.5, width: 18, height: 18, borderRadius: "50%", background: "#0c0f14", transition: ".2s" }} />
-    </button>
-    <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>
-      <b style={{ color: "var(--text)", fontSize: 13 }}>Send desk tools to the thesis</b>
-      <div>
-        {on
-          ? <>Master switch is on — the next thesis run will reference: <span style={{ color: C.brass }}>{summary}</span>.</>
-          : "Master switch — when on, the next thesis run factors in the options scenario you've enabled below."}
-      </div>
-    </div>
-  </div>
-);
+/* ---------- Option pricer ---------- */
 
-/* ---------- Options pricing calculator ---------- */
+const EXPIRY_CHOICES = [[7, "1w"], [14, "2w"], [30, "1m"], [60, "2m"], [90, "3m"]];
+const strikeStep = (S) => (S >= 2000 ? 25 : S >= 1000 ? 10 : S >= 100 ? 5 : 1);
 
+// Three choices (call or put, strike, expiry) answer "what does it cost and where does it pay".
+// The model's own inputs and the full Greeks sit behind Advanced; every one is still editable.
 const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = false, onFeedToggle = null, symbol = null, onPickTicker = null, pickExclude = null, thesis = null }) => {
+  const [open, setOpen] = usePersistentState("overwatch:thesis:pricer:open", false);
+  const [advanced, setAdvanced] = useState(false);
   const { S, sigma, r, q, days, T } = resolveEnv(env, live);
   // Match-thesis affordance: only offered when the thesis on screen was generated for this same
   // instrument, so "Target" / "Invalidation" pulls the desk's own levels rather than a stale read.
@@ -4660,146 +4647,138 @@ const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = f
     didClearSolver.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
-  // Have any calculator inputs been changed from their defaults? Drives the Reset control.
+  // Have any inputs been changed from their defaults? Drives the Reset control.
   const DEF = DEFAULT_DESK_TOOLS;
-  const inputsDirty =
-    env.spot !== DEF.env.spot || env.sigmaPct !== DEF.env.sigmaPct || env.ratePct !== DEF.env.ratePct ||
-    env.divPct !== DEF.env.divPct || env.days !== DEF.env.days ||
-    opt.strike !== DEF.options.strike || opt.type !== DEF.options.type ||
-    opt.marketPrice !== DEF.options.marketPrice || opt.feed !== DEF.options.feed;
+  const inputsDirty = ["spot", "sigmaPct", "ratePct", "divPct", "days"].some((k) => env[k] !== DEF.env[k])
+    || ["strike", "type", "marketPrice", "feed"].some((k) => opt[k] !== DEF.options[k]);
+  const call = opt.type !== "put";
   const K = numOr(opt.strike, roundStrike(S));
   const bs = blackScholes({ S, K, T, r, q, sigma, type: opt.type });
   const iv = impliedVol({ S, K, T, r, q, type: opt.type, marketPrice: opt.marketPrice });
   const valid = S > 0 && K > 0 && T > 0 && sigma > 0;
-  const moneyness = K > 0 && S > 0 ? S / K : null;
-  const itm = K < S ? (opt.type === "call" ? "in" : "out of") : K > S ? (opt.type === "call" ? "out of" : "in") : "at";
+  const itm = K < S ? (call ? "in" : "out of") : K > S ? (call ? "out of" : "in") : "at";
+  const cost = bs.price * 100;
+  const breakeven = call ? K + bs.price : K - bs.price;
+  const step = strikeStep(S);
+  const nudge = (dir) => setOpt("strike", String(Math.max(step, K + dir * step)));
+  const label = `${opt.type.toUpperCase()} ${fmtNum(K, 0)} · ${days}d`;
+  const guessedVol = live.isStock && !env.sigmaPct;
 
   return (
     <Card
       icon={Calculator}
-      title="Options calculator"
-      sub={`${live.cfg?.label || "—"} @ ${fmtNum(live.spot ?? 0, 2)} · auto-filled from the live feed — override any field`}
-      tools={inputsDirty ? <button className="btn btn-ghost btn-sm" title="Reset all calculator inputs to defaults" onClick={onReset}><RotateCcw size={12} /> Reset</button> : null}
+      title="Option pricer"
+      sub={valid ? `${live.cfg?.label || symbol} ${label} · about ${fmtUsd(cost, 0)}${feedOn ? " · in the thesis" : ""}` : "Price a call or put on the instrument"}
+      collapsible open={open} onToggle={() => setOpen((v) => !v)}
+      tools={open && inputsDirty ? <button className="btn btn-ghost btn-sm" title="Reset every pricer input" onClick={onReset}><RotateCcw size={12} /> Reset</button> : null}
     >
-      <div className="opt-consol">
-        {/* contract selection */}
-        <div className="opt-row2">
-          {onPickTicker && (
-            <div className="opt-block">
-              <span className="lab-label">Ticker</span>
-              <InstrumentSelect value={symbol} onChange={onPickTicker} exclude={pickExclude} ariaLabel="Options calculator ticker" />
-            </div>
-          )}
-          <div className="opt-block">
-            <span className="lab-label">Contract</span>
+      {open && (
+        <div className="op">
+          <div className="op-pick">
+            {onPickTicker && <InstrumentSelect value={symbol} onChange={onPickTicker} exclude={pickExclude} ariaLabel="Option pricer ticker" />}
             <div className="seg">
               {["call", "put"].map((ty) => (
-                <button key={ty} className={opt.type === ty ? "on" : ""} onClick={() => setOpt("type", ty)}>{ty.toUpperCase()}</button>
+                <button key={ty} className={opt.type === ty ? "on" : ""} aria-pressed={opt.type === ty} onClick={() => setOpt("type", ty)}>{ty === "call" ? "Call · up" : "Put · down"}</button>
               ))}
             </div>
           </div>
-        </div>
 
-        {(thesisTarget || thesisInvalidation) && (
-          <div className="opt-block">
-            <span className="lab-label">Match thesis</span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {thesisTarget && (
-                <button className="btn btn-sm" title="Price a call at the thesis's own upside target" onClick={() => matchThesis("call", thesisTarget)}>
-                  Target {fmtNum(thesisTarget, 0)}
-                </button>
-              )}
-              {thesisInvalidation && (
-                <button className="btn btn-sm" title="Price a put at the thesis's own invalidation level" onClick={() => matchThesis("put", thesisInvalidation)}>
-                  Invalidation {fmtNum(thesisInvalidation, 0)}
-                </button>
-              )}
+          <div>
+            <span className="lab-label">Strike</span>
+            <div className="op-step">
+              <button type="button" aria-label="Lower the strike" onClick={() => nudge(-1)}>−</button>
+              <input className="bd-in mono-in" type="number" inputMode="decimal" aria-label="Strike" value={opt.strike} placeholder={fmtNum(roundStrike(S), 0)} onChange={(e) => setOpt("strike", e.target.value)} />
+              <button type="button" aria-label="Raise the strike" onClick={() => nudge(1)}>+</button>
+            </div>
+            <div className="op-chips">
+              <button className={`ti-preset${opt.strike === "" ? " on" : ""}`} onClick={() => setOpt("strike", "")}>At the money</button>
+              {thesisTarget && <button className="ti-preset" title="Price a call at the thesis's own upside target" onClick={() => matchThesis("call", thesisTarget)}>Thesis target {fmtNum(thesisTarget, 0)}</button>}
+              {thesisInvalidation && <button className="ti-preset" title="Price a put at the thesis's own invalidation level" onClick={() => matchThesis("put", thesisInvalidation)}>Invalidation {fmtNum(thesisInvalidation, 0)}</button>}
             </div>
           </div>
-        )}
 
-        {/* pricing environment */}
-        <div className="opt-block">
-          <span className="lab-label">Pricing inputs</span>
-          <div className="opt-fields">
-            <NumField label="Spot" value={env.spot} placeholder={fmtNum(live.spot ?? 0, 2)} onChange={(v) => setEnv("spot", v)} />
-            <NumField label="Strike" value={opt.strike} placeholder={fmtNum(roundStrike(S), 0)} onChange={(v) => setOpt("strike", v)} />
-            <NumField label="Days" hint="to expiry" value={env.days} placeholder="30" onChange={(v) => setEnv("days", v)} />
-            <NumField label="Impl vol" suffix="%" value={env.sigmaPct} placeholder={fmtNum(live.sigmaPct ?? 20, 1)} onChange={(v) => setEnv("sigmaPct", v)} />
-            <NumField label="Rate" suffix="%" value={env.ratePct} placeholder={fmtNum(live.ratePct ?? 4.3, 2)} onChange={(v) => setEnv("ratePct", v)} />
-            <NumField label="Div yld" suffix="%" value={env.divPct} placeholder="1.3" onChange={(v) => setEnv("divPct", v)} />
-          </div>
-          {live.isStock && !env.sigmaPct && (
-            <div style={{ marginTop: 8, fontSize: 11, color: C.muted, lineHeight: 1.5 }}>
-              VIX is index implied vol, not {live.cfg?.label}'s — enter {live.cfg?.label}'s own IV for accurate Greeks.
+          <div>
+            <span className="lab-label">Expires in</span>
+            <div className="op-chips">
+              {EXPIRY_CHOICES.map(([d, name]) => (
+                <button key={d} className={`ti-preset${days === d ? " on" : ""}`} onClick={() => setEnv("days", String(d))}>{name}</button>
+              ))}
+              <label className="op-days">
+                <input className="bd-in mono-in" type="number" inputMode="numeric" aria-label="Days to expiry" value={env.days} placeholder="30" onChange={(e) => setEnv("days", e.target.value)} />
+                days
+              </label>
             </div>
-          )}
-        </div>
-
-        {/* implied vol solver */}
-        <div className="opt-block">
-          <span className="lab-label">Implied vol solver</span>
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <input className="bd-in mono-in" style={{ textTransform: "none" }} type="number" inputMode="decimal" placeholder="market option price" value={opt.marketPrice} onChange={(e) => setOpt("marketPrice", e.target.value)} />
-            <button className="btn btn-sm" disabled={iv == null} onClick={() => setEnv("sigmaPct", fmtNum(iv * 100, 2))} title="Use the solved IV above">Apply IV</button>
           </div>
-          <div style={{ marginTop: 8, fontSize: 12.5, color: C.muted }}>
-            {opt.marketPrice
-              ? iv != null
-                ? <>Solved IV: <b style={{ color: C.brass }}>{fmtNum(iv * 100, 2)}%</b> — press Apply to price the Greeks at this vol.</>
-                : "No solution — that price is outside the no-arbitrage bounds."
-              : "Enter a quoted price to back out its implied volatility."}
-          </div>
-        </div>
 
-        {/* theoretical value & Greeks */}
-        <div className="opt-divider" />
-        <div className="opt-block">
-          <span className="lab-label" style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <Sigma size={12} /> Theoretical value &amp; Greeks — {opt.type.toUpperCase()} {fmtNum(K, 0)} · {days}d · IV {fmtNum(sigma * 100, 1)}%
-          </span>
           {!valid ? (
-            <EmptyState icon={Calculator} title="Need a spot price" body="Sync the Market Pulse so the calculator can read a live spot, or type one into the Spot field." />
+            <EmptyState icon={Calculator} title="Need a price" body="Refresh the desk so the pricer can read a live price, or type one under Advanced." />
           ) : (
-            <>
+            <div className="op-out">
+              <div className="op-cost">
+                <span className="metric-k">Costs about</span>
+                <b>{fmtUsd(cost, 0)}</b>
+                <span className="metric-note">per contract · {fmtNum(bs.price, 2)} a share · {itm}-the-money</span>
+              </div>
+              <div className="op-facts">
+                <div><span>Breakeven</span><b>{fmtNum(breakeven, 2)}</b><i>{fmtSigned(((breakeven - S) / S) * 100, 1, "%")} from here</i></div>
+                <div><span>Most you can lose</span><b>{fmtUsd(cost, 0)}</b><i>if it expires worthless</i></div>
+                <div><span>Per $1 move</span><b>{fmtUsd(bs.delta * 100, 0)}</b><i>delta {fmtNum(bs.delta, 2)}</i></div>
+                <div><span>Time decay</span><b>{fmtUsd(bs.theta * 100, 0)}</b><i>a day</i></div>
+              </div>
+            </div>
+          )}
+          {guessedVol && (
+            <div className="op-note">
+              This assumes {fmtNum(sigma * 100, 0)}% volatility, which is a placeholder for {live.cfg?.label}. Set its own under Advanced for an accurate price.
+            </div>
+          )}
+
+          <button type="button" className="op-more" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)}>
+            Advanced — price, volatility, rates, Greeks {advanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+          {advanced && (
+            <div className="op-adv">
               <div className="opt-fields">
-                <ToolStat k="Theo price" v={fmtNum(bs.price, 2)} color={C.brass} sub={`${fmtUsd(bs.price * 100, 0)} / contract`} />
-                <ToolStat k="Delta" v={fmtNum(bs.delta, 3)} sub="per $1 spot" />
-                <ToolStat k="Gamma" v={fmtNum(bs.gamma, 4)} sub="Δ change / $1" />
-                <ToolStat k="Theta" v={fmtNum(bs.theta, 2)} color={C.bear} sub="decay / day" />
-                <ToolStat k="Vega" v={fmtNum(bs.vega, 2)} sub="per 1 vol pt" />
-                <ToolStat k="Rho" v={fmtNum(bs.rho, 2)} sub="per 1% rate" />
+                <NumField label={`${symbol || ""} price`} value={env.spot} placeholder={fmtNum(live.spot ?? 0, 2)} onChange={(v) => setEnv("spot", v)} />
+                <NumField label="Volatility" suffix="%" value={env.sigmaPct} placeholder={fmtNum(live.sigmaPct ?? 20, 1)} onChange={(v) => setEnv("sigmaPct", v)} />
+                <NumField label="Rate" suffix="%" value={env.ratePct} placeholder={fmtNum(live.ratePct ?? 4.3, 2)} onChange={(v) => setEnv("ratePct", v)} />
+                <NumField label="Dividend" suffix="%" value={env.divPct} placeholder="1.3" onChange={(v) => setEnv("divPct", v)} />
               </div>
-              <div style={{ marginTop: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.6 }}>
-                Spot is <b style={{ color: "var(--text)" }}>{fmtNum((moneyness || 0) * 100, 1)}%</b> of strike — this {opt.type} is <b style={{ color: itm === "in" ? C.bull : itm === "out of" ? C.bear : C.brass }}>{itm}-the-money</b>.
-                {" "}One contract controls {fmtUsd(S * 100, 0)} of notional.
+              <div>
+                <span className="lab-label">Have a quote? Work out its volatility</span>
+                <div className="op-solve">
+                  <input className="bd-in mono-in" type="number" inputMode="decimal" placeholder="quoted option price" value={opt.marketPrice} onChange={(e) => setOpt("marketPrice", e.target.value)} />
+                  <button className="btn btn-sm" disabled={iv == null} onClick={() => setEnv("sigmaPct", fmtNum(iv * 100, 2))}>Use it</button>
+                </div>
+                <div className="op-note">
+                  {opt.marketPrice
+                    ? iv != null
+                      ? <>That quote implies <b>{fmtNum(iv * 100, 2)}%</b> volatility.</>
+                      : "No volatility gives that price. Check the quote, strike and expiry."
+                    : "Type the price the market is quoting for this contract."}
+                </div>
               </div>
-            </>
+              {valid && (
+                <div className="opt-fields">
+                  <ToolStat k="Delta" v={fmtNum(bs.delta, 3)} sub="per $1 move" />
+                  <ToolStat k="Gamma" v={fmtNum(bs.gamma, 4)} sub="delta change / $1" />
+                  <ToolStat k="Theta" v={fmtNum(bs.theta, 2)} sub="decay / day" />
+                  <ToolStat k="Vega" v={fmtNum(bs.vega, 2)} sub="per 1 vol pt" />
+                  <ToolStat k="Rho" v={fmtNum(bs.rho, 2)} sub="per 1% rate" />
+                  <ToolStat k="Controls" v={fmtUsd(S * 100, 0)} sub="of stock per contract" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {onFeedToggle && (
+            <label className="op-feed">
+              <input type="checkbox" role="switch" checked={feedOn} onChange={(e) => onFeedToggle(e.target.checked)} />
+              <span><b>Include in the next thesis</b>{feedOn ? ` — the desk will weigh this ${label} trade.` : " — off, so the desk calls the bias without it."}</span>
+            </label>
           )}
         </div>
-
-        {/* feed into thesis — single toggle */}
-        {onFeedToggle && (
-          <>
-            <div className="opt-divider" />
-            <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-              <button
-                onClick={() => onFeedToggle(!feedOn)}
-                style={{ width: 38, height: 22, borderRadius: 22, border: "none", background: feedOn ? C.brass : "var(--line2)", position: "relative", flex: "none", cursor: "pointer", transition: ".2s" }}
-                title="Feed this options scenario into the AI thesis"
-                aria-pressed={feedOn}
-              >
-                <span style={{ position: "absolute", top: 2.5, left: feedOn ? 18 : 2.5, width: 17, height: 17, borderRadius: "50%", background: "#0c0f14", transition: ".2s" }} />
-              </button>
-              <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
-                <b style={{ color: "var(--text)" }}>Feed this scenario into the thesis</b> — {feedOn
-                  ? <>the next run will reference this <span style={{ color: C.brass }}>{opt.type.toUpperCase()} {fmtNum(K, 0)}</span> setup.</>
-                  : "the desk calls the bias without the options scenario."}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
+      )}
     </Card>
   );
 };
@@ -4849,9 +4828,12 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // tucked behind a "+ add" affordance until wanted, but auto-open if a value is already present.
   const [secShown, setSecShown] = useState(() => !!secondary && secondary !== instrument);
   const [noteShown, setNoteShown] = useState(() => !!(notes && notes.trim()));
-  const [toolView, setToolView] = usePersistentState("overwatch:thesis:toolview", "research");
+  // The radar is the fine-tune surface; it starts open only for a hand-tuned mix.
+  const [mixOpen, setMixOpen] = useState(() => !THESIS_PRESETS.some((p) => weightsMatchPreset(weights, p.w)));
+  const [toolView, setToolView] = usePersistentState("overwatch:thesis:toolview", "synthesis");
   useSubViewEvent("thesis", setToolView);
-  const [inputsCollapsed, setInputsCollapsed] = usePersistentState("overwatch:thesis:synth:inputscollapsed", false);
+  // With a thesis on screen the setup folds to a one-line bar, so the call is what you see first.
+  const [setupOpen, setSetupOpen] = usePersistentState("overwatch:thesis:setup:open", false);
   // The Options Calc used to be its own sub-tab; it now lives inline in Synthesis. Migrate any stored
   // "options" view back to Synthesis so a returning user doesn't land on a dead tab.
   useEffect(() => { if (toolView === "options") setToolView("synthesis"); }, [toolView, setToolView]);
@@ -4863,13 +4845,11 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // last active (Research, by default) with the thesis invisible until the visitor manually clicks
   // the Thesis Lab sub-tab. Force that sub-tab open the same way the research jump already does.
   useEffect(() => { if (viewing) setToolView("synthesis"); }, [viewing, setToolView]);
-  // Thesis Lab sub-nav, in workflow order: Research leads (ground the call in sourced facts before
-  // building it) and is the default landing view; Algo Lab sits in the middle (standalone — it doesn't
-  // feed the thesis); Synthesis — the options calculator folded in — closes the loop as the final step.
+  // The Lab's tools. Building the thesis is what the tab is for, so it leads and is the default.
   const TOOL_TABS = [
-    { id: "research", label: "Research Lab", Icon: Globe },
-    { id: "algo", label: "Algo Lab", Icon: Bot },
-    { id: "synthesis", label: "Thesis Lab", Icon: Sparkles },
+    { id: "synthesis", label: "Thesis", Icon: Sparkles },
+    { id: "research", label: "Research", Icon: Globe },
+    { id: "algo", label: "Algo", Icon: Bot },
   ];
   const toolSeg = (
     <div className="seg" style={{ maxWidth: 720 }} role="tablist" aria-label="Lab tools">
@@ -4961,51 +4941,42 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
     );
   }
 
+  const lead = PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA];
+  const mixName = THESIS_PRESETS.find((p) => weightsMatchPreset(weights, p.w))?.label || "Custom mix";
+  const leanName = { auto: "Data decides", bull: "Leaning bull", neutral: "Leaning neutral", bear: "Leaning bear" }[lean];
+  const editing = !showSplit || setupOpen;
+  const building = thesis.status === "loading";
+  const build = () => {
+    // On a single-column screen the result would land below the form, so fold the form away.
+    if (window.innerWidth < 980) setSetupOpen(false);
+    onGenerate();
+  };
+  const buildButton = (cls = "") => (
+    <button className={`btn btn-brass ${cls}${inputsDirty ? " btn-dirty" : ""}`} onClick={build} disabled={building || !anyData || Boolean(generateBlockedReason)} title={generateBlockedReason || (!anyData ? "Refresh the desk first" : inputsDirty ? "Your setup changed since the last build" : "")}>
+      {building
+        ? <><RefreshCw size={15} className="spin" /> Building…</>
+        : inputsDirty
+          ? <><RefreshCw size={15} /> Rebuild — setup changed</>
+          : <><Sparkles size={15} /> {t ? "Rebuild" : "Build today's thesis"}</>}
+    </button>
+  );
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className="tb-page">
       {toolSeg}
-      {showSplit && (
-        <button
-          className="btn btn-ghost btn-sm"
-          style={{ alignSelf: "flex-start" }}
-          onClick={() => setInputsCollapsed((v) => !v)}
-          title={inputsCollapsed ? "Show thesis inputs & options calculator" : "Collapse thesis inputs & options calculator"}
-        >
-          {inputsCollapsed ? <><PanelLeftOpen size={13} /> Show inputs</> : <><PanelLeftClose size={13} /> Collapse inputs</>}
-        </button>
-      )}
-    <div className={showSplit ? "grid g-thesis" : ""} style={showSplit ? { alignItems: "start", gridTemplateColumns: inputsCollapsed ? "0px 1fr" : undefined, columnGap: inputsCollapsed ? 0 : undefined } : undefined}>
-      {/* controls — thesis inputs + the options calculator stacked below it */}
-      {showSplit && inputsCollapsed ? (
-        <div style={{ width: 0, overflow: "hidden" }} />
-      ) : (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className={showSplit && editing ? "grid g-thesis" : "tb-page"} style={{ alignItems: showSplit && editing ? "start" : undefined }}>
+      {/* setup — the builder (or its one-line bar) with the option pricer under it */}
+      <div className="tb-page">
+        {editing ? (
         <Card
           icon={FlaskConical}
-          title="Thesis inputs"
-          sub="Weight the pillars, pick the instrument, set the desk stance — then call the bias"
-          tools={
-            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className={`ti-alloc${weightSum === WEIGHT_TOTAL ? "" : " bad"}`}>{weightSum}/{WEIGHT_TOTAL}</span>
-              <button className="btn btn-ghost btn-sm" title="Reset to an even split" onClick={() => setWeights({ ...DEFAULT_WEIGHTS })}><RotateCcw size={12} /> Even</button>
-            </span>
-          }
+          title="Build a thesis"
+          sub="Pick what you're trading and who makes the call"
+          tools={showSplit ? <button className="btn btn-ghost btn-sm" onClick={() => setSetupOpen(false)}>Done</button> : null}
         >
-          <div className="ti-body">
-            {/* pillar mix — radar is the fine-tune surface; presets set the mix in a tap */}
+          <div className="tb">
             <div className="ti-col">
-              <div className="ti-sec">Pillar mix<span className="ti-ln" /><InfoTip text={`Fixed ${WEIGHT_TOTAL}-point budget across the five pillars — raise one and it pulls equally from the rest (max ${MAX_PILLAR}% each). Pillars read the broad-market regime: tape, breadth, VIX, flows, calendar. Drag the radar points to hand-tune.`} /></div>
-              <FactorRadarChart weights={weights} onChange={setWeights} scores={pillarScores} />
-              <div className="ti-presets">
-                {THESIS_PRESETS.map((p) => (
-                  <button key={p.id} className={`ti-preset${weightsMatchPreset(weights, p.w) ? " on" : ""}`} onClick={() => setWeights({ ...p.w })}>{p.label}</button>
-                ))}
-              </div>
-            </div>
-
-            {/* instrument focus + desk stance */}
-            <div className="ti-col">
-              <div className="ti-sec">Instrument focus<span className="ti-ln" /><InfoTip text={`Primary build target: ${activeInstrument.name}${activeInstrument.futures !== activeInstrument.symbol ? ` — ${activeInstrument.futures} is the ${activeInstrument.group === "stock" ? "index-hedge" : "live-execution"} proxy` : ""}. The focus instrument sets the levels and execution proxy, not the pillar scores.`} /></div>
+              <span className="lab-label">Instrument<InfoTip text={`The thesis is built for ${activeInstrument.name}${activeInstrument.futures !== activeInstrument.symbol ? `; ${activeInstrument.futures} is the ${activeInstrument.group === "stock" ? "index-hedge" : "live-execution"} proxy` : ""}. The instrument sets the levels, not the pillar scores.`} /></span>
               <InstrumentSelect value={instrument} onChange={setInstrument} ariaLabel="Primary thesis instrument" />
               <div className="ti-chips">
                 <span className="ti-chip"><span className="k">target</span> {activeInstrument.symbol}</span>
@@ -5013,26 +4984,24 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
                   <span className="ti-chip"><span className="k">{activeInstrument.group === "stock" ? "hedge" : "exec"}</span> {activeInstrument.futures}</span>
                 )}
                 {activeInstrument.group === "stock" && <span className="ti-chip"><span className="k">off-grid</span> single stock</span>}
-                {secondary && secondary !== instrument && <span className="ti-chip"><span className="k">RV</span> {activeInstrument.symbol}÷{thesisInstrumentConfig(secondary).symbol}</span>}
+                {hasSecondary && <span className="ti-chip"><span className="k">RV</span> {activeInstrument.symbol}÷{thesisInstrumentConfig(secondary).symbol}</span>}
               </div>
 
-              {secShown ? (
-                <div className="lab-field">
-                  <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>Relative-value leg<button className="ti-x" title="Remove the RV leg" aria-label="Remove the relative-value leg" onClick={() => { setSecondary(""); setSecShown(false); }}>✕</button></span>
-                  <InstrumentSelect value={secondary === instrument ? "" : secondary} onChange={setSecondary} noneLabel="None — single-instrument thesis" exclude={instrument} ariaLabel="Optional paired instrument" />
+              <div className="lab-field">
+                <span className="lab-label">Who makes the call</span>
+                <div className="tb-leads" role="radiogroup" aria-label="Desk lead">
+                  {Object.entries(PERSONAS).map(([id, p]) => (
+                    <button key={id} type="button" role="radio" aria-checked={persona === id} className={`tb-lead${persona === id ? " on" : ""}`} onClick={() => setPersona(id)}>
+                      <LeadMark id={id} size={18} /> {p.name}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <button className="ti-add" onClick={() => setSecShown(true)}>+ Pair a relative-value leg</button>
-              )}
+                <div className="op-note">{lead.style}</div>
+              </div>
 
               <div className="lab-field">
-                <span className="lab-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>Desk lead + lean<InfoTip text={(PERSONAS[persona] || PERSONAS[DEFAULT_PERSONA]).style} /></span>
-                <select className="bd-in" value={persona} onChange={(e) => setPersona(e.target.value)}>
-                  {Object.entries(PERSONAS).map(([id, p]) => (
-                    <option key={id} value={id}>{p.name}</option>
-                  ))}
-                </select>
-                <div className="seg" style={{ marginTop: 8 }}>
+                <span className="lab-label">Your lean</span>
+                <div className="seg">
                   {["auto", "bull", "neutral", "bear"].map((l) => (
                     <button key={l} className={`${lean === l ? "on" : ""} ${l === "bull" ? "sg-bull" : l === "bear" ? "sg-bear" : ""}`} onClick={() => setLean(l)}>
                       {l === "auto" ? "Data decides" : l}
@@ -5040,37 +5009,69 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="ti-col">
+              <span className="lab-label">What matters most<InfoTip text={`A fixed ${WEIGHT_TOTAL}-point budget across five pillars: raise one and it pulls equally from the rest (max ${MAX_PILLAR}% each). Pillars read the broad market: tape, breadth, VIX, flows, calendar.`} /></span>
+              <div className="ti-presets">
+                {THESIS_PRESETS.map((p) => (
+                  <button key={p.id} className={`ti-preset${weightsMatchPreset(weights, p.w) ? " on" : ""}`} onClick={() => setWeights({ ...p.w })}>{p.label}</button>
+                ))}
+              </div>
+              <button type="button" className="op-more" aria-expanded={mixOpen} onClick={() => setMixOpen((v) => !v)}>
+                <span>Fine-tune the mix <span className={`ti-alloc${weightSum === WEIGHT_TOTAL ? "" : " bad"}`}>{weightSum}/{WEIGHT_TOTAL}</span></span>
+                {mixOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+              {mixOpen && <FactorRadarChart weights={weights} onChange={setWeights} scores={pillarScores} />}
+
+              {secShown ? (
+                <div className="lab-field">
+                  <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>Compare against<button className="ti-x" title="Remove the second instrument" aria-label="Remove the second instrument" onClick={() => { setSecondary(""); setSecShown(false); }}>✕</button></span>
+                  <InstrumentSelect value={secondary === instrument ? "" : secondary} onChange={setSecondary} noneLabel="None — single-instrument thesis" exclude={instrument} ariaLabel="Optional paired instrument" />
+                </div>
+              ) : (
+                <button className="ti-add" onClick={() => setSecShown(true)}>+ Compare against a second instrument</button>
+              )}
 
               {(noteShown || (notes && notes.trim())) ? (
                 <div className="lab-field">
-                  <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>Desk note — fed into the synthesis<button className="ti-x" title="Remove the desk note" aria-label="Remove the desk note" onClick={() => { setNotes(""); setNoteShown(false); }}>✕</button></span>
+                  <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>Note for the desk<button className="ti-x" title="Remove the note" aria-label="Remove the note" onClick={() => { setNotes(""); setNoteShown(false); }}>✕</button></span>
                   <textarea className="bd-ta" placeholder="e.g. TD Sequential 9 printed on the daily. Respecting 2-hr max hold today." value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
               ) : (
-                <button className="ti-add" onClick={() => setNoteShown(true)}>+ Add a desk note</button>
+                <button className="ti-add" onClick={() => setNoteShown(true)}>+ Add a note for the desk</button>
               )}
             </div>
           </div>
 
-          {auth?.signedIn ? <button className={`btn btn-brass${inputsDirty ? " btn-dirty" : ""}`} style={{ width: "100%", justifyContent: "center", marginTop: 14, padding: "12px" }} onClick={onGenerate} disabled={thesis.status === "loading" || !anyData || Boolean(generateBlockedReason)} title={generateBlockedReason || (!anyData ? "Sync data first" : inputsDirty ? "Inputs changed since the last run" : "")}>
-            {thesis.status === "loading"
-              ? <><RefreshCw size={15} className="spin" /> Synthesizing…</>
-              : inputsDirty
-                ? <><RefreshCw size={15} /> Regenerate — inputs changed</>
-                : t ? <><Sparkles size={15} /> Regenerate thesis</> : <><Sparkles size={15} /> Generate today's thesis</>}
-          </button> : <div style={{ marginTop: 14 }}><GatedSignIn label="Sign in to generate a thesis" /></div>}
-          {!anyData && <div style={{ fontSize: 11.5, color: C.muted, marginTop: 9, textAlign: "center" }}>Sync all three desk feeds first — the desk won't call a bias with missing inputs.</div>}
+          <div className="tb-go">
+            {auth?.signedIn ? buildButton() : <GatedSignIn label="Sign in to build a thesis" />}
+          </div>
+          {!anyData && <div className="op-note" style={{ textAlign: "center" }}>Refresh the desk first — it won't call a bias with a feed missing.</div>}
           {anyData && generateBlockedReason && <div className="err" role="status" style={{ marginTop: 10 }}><AlertTriangle size={15} color={C.bear} /><span>{generateBlockedReason}</span></div>}
         </Card>
+        ) : (
+        <div className="card tb-bar">
+          <div className="tb-bar-sum" aria-label="Current setup">
+            <b>{activeInstrument.symbol}</b>
+            <span><LeadMark id={persona} size={16} /> {lead.name}</span>
+            <span>{leanName}</span>
+            <span>{mixName}</span>
+            {hasSecondary && <span>vs {thesisInstrumentConfig(secondary).symbol}</span>}
+            {notes && notes.trim() && <span>+ note</span>}
+            {feedActive && <span>+ option</span>}
+          </div>
+          <button className="btn btn-sm" onClick={() => setSetupOpen(true)}><SlidersHorizontal size={13} /> Change setup</button>
+          {auth?.signedIn && buildButton("btn-sm")}
+        </div>
+        )}
 
-        {/* options calculator — consolidated single card, sits right below the thesis inputs */}
         <OptionsCalculator
           env={deskTools.env} setEnv={setEnv} opt={deskTools.options} setOpt={setOpt} onReset={resetOptionsCalc}
           live={live} feedOn={feedActive} onFeedToggle={setFeedCombined}
           symbol={instrument} onPickTicker={setInstrument} pickExclude={secondary} thesis={t}
         />
       </div>
-      )}
 
       {/* output — only once a thesis exists / is loading / errored */}
       {showSplit && (
@@ -5243,7 +5244,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
       <div className="card" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 15px" }}>
         <FlaskConical size={14} color={C.brass} />
         <span style={{ fontSize: 12.5, color: C.muted }}>
-          No thesis on the tape yet — set your pillar weights and stance above, then hit <b style={{ color: "var(--text)" }}>Generate today's thesis</b>. The desk weighs live prices, headlines and internals into one directional call.
+          No thesis yet. Pick the instrument and who makes the call, then press <b style={{ color: "var(--text)" }}>Build today's thesis</b>. The desk weighs live prices, headlines and internals into one call.
         </span>
       </div>
     )}
