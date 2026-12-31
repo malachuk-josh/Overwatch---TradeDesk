@@ -75,6 +75,7 @@ import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings,
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
 import { AlertBy, BotsTab, callPaper } from "./bots.jsx";
+import { rememberDeleted, withoutDeleted } from "./deletedLetters.js";
 import { mergeBotAlerts } from "./botAlerts.js";
 import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
@@ -5445,6 +5446,7 @@ const CloudNewsletterList = ({ inSplit = false, auth = null, closeToken = 0, rel
         body: JSON.stringify({ id }),
       });
       if (res.ok) {
+        rememberDeleted(id);
         setItems((prev) => prev.filter((x) => x.id !== id));
         if (previewId === id) closePreview();
       } else {
@@ -5465,10 +5467,11 @@ const CloudNewsletterList = ({ inSplit = false, auth = null, closeToken = 0, rel
   const loadArchive = useCallback(async ({ background = false } = {}) => {
     if (!background) { setLoading(true); setLoadError(null); }
     try {
-      const response = await fetch("/api/archive?limit=50");
+      // Letters are kept 30 days, so this is all of them: a delete never pulls an older one into view.
+      const response = await fetch("/api/archive?limit=150");
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || `Journal unavailable (${response.status})`);
-      const next = Array.isArray(body?.data) ? body.data : [];
+      const next = withoutDeleted(Array.isArray(body?.data) ? body.data : []);
       // Keep the previous array when nothing changed, so a refresh that returns the same letters
       // re-renders nothing at all — the common case while you are sat reading one.
       setItems((prev) => (prev.length === next.length
@@ -8203,7 +8206,7 @@ export default function Overwatch() {
   const [journalIds, setJournalIds] = useState([]);
   useEffect(() => {
     fetch("/api/archive?limit=20").then((res) => (res.ok ? res.json() : null))
-      .then((body) => { if (Array.isArray(body?.data)) setJournalIds(body.data.map((it) => it.id).filter(Boolean)); })
+      .then((body) => { if (Array.isArray(body?.data)) setJournalIds(withoutDeleted(body.data).map((it) => it.id).filter(Boolean)); })
       .catch(() => {});
   }, [libraryReloadToken]);
   const archiveBadge = useUnseen("journal", journalIds, showing("archives"));

@@ -355,9 +355,10 @@ async function status(req, uid) {
     ? Object.assign({}, ...(await Promise.all([broker.livePrices(account, ["SPY"]), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))))))
     : {};
   const today = btEt(Date.now() / 1000).day;
+  const owner = await isOwner(req, uid);
   return {
-    owner: await isOwner(req, uid),
-    setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY) },
+    owner,
+    setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct, enoughTrades: RULES.enoughTrades },
     ...standings(state, prices),
