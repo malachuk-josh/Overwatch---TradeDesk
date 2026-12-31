@@ -119,7 +119,7 @@ describe("results", () => {
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
     expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 0, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, early: true, drawdownPct: 3.99 });
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, early: true, drawdownPct: 1 });
     expect(RULES.enoughTrades).toBeGreaterThanOrEqual(50);
   });
 });

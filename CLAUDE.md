@@ -94,7 +94,7 @@ Keep new setup controls inside the builder and summarise them in the bar.
 
 ### Bots: the paper trading contest (`/api/paper`)
 
-The five desk leads, the VIX Range scalper and a coin flip each trade $25,000 of fake money at Alpaca,
+The five desk leads, the VIX Range scalper and a coin flip each trade $100,000 of fake money at Alpaca,
 shown in the Lab's Bots tab (`src/bots.jsx`). Vercel Schedules calls `GET /api/paper` every 15 minutes
 in market hours (`schedules` in `vercel.json`, with `CRON_SECRET`; runs can start 15 minutes late on
 Hobby). A run settles open trades, closes what's out of time, then takes new ones.

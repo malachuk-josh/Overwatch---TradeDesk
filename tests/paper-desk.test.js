@@ -131,7 +131,7 @@ describe("the paper desk", () => {
 
   it("runs a morning: calls, puts, passes and refusals", async () => {
     at("10:05"); expect((await tick()).statusCode).toBe(200);
-    expect(by("jack")[0]).toMatchObject({ status: "open", side: "long", qty: 5, risk: 500, stop: 497, floor: 1, resting: true });
+    expect(by("jack")[0]).toMatchObject({ status: "open", side: "long", qty: 20, risk: 2000, stop: 497, floor: 1, resting: true });
     expect(by("jack")[0].contract).toMatch(/^SPY270107C/);
     expect(by("mike")[0].contract).toMatch(/^SPY270107P/);
     expect(by("jesse")).toHaveLength(0);
@@ -172,13 +172,13 @@ describe("the paper desk", () => {
     expect(stop.stop_price).toBe("1");
     Object.assign(stop, { status: "filled", filled_qty: stop.qty, filled_avg_price: "0.98", filled_at: "2027-01-05T17:00:00Z" });
     at("12:20"); await tick();
-    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "floor", pnl: -510 });
+    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "floor", pnl: -2040 });
   });
 
   it("sells when SPY reaches the plan's target or stop", async () => {
     at("10:05"); await tick();
     spy = 506.5; premium = 5; at("11:20"); await tick();
-    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "target", pnl: 1500, r: 3 });
+    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "target", pnl: 6000, r: 3 });
     expect(by("mike")[0]).toMatchObject({ status: "closed", how: "stop" });
     const jacks = [...brokers.paper.orders.values()].filter((o) => o.client_order_id.includes("jack"));
     expect(jacks.map((o) => o.status)).toEqual(["filled", "canceled", "filled"]); // bought, stop pulled, sold
@@ -203,7 +203,7 @@ describe("the paper desk", () => {
     at("10:05"); await tick();
     premium = 2.5; at("15:25"); await tick();
     expect(state().trades.every((t) => t.status === "closed")).toBe(true);
-    expect(by("jack")[0]).toMatchObject({ how: "time", exit: 2.5, pnl: 250 });
+    expect(by("jack")[0]).toMatchObject({ how: "time", exit: 2.5, pnl: 1000 });
     expect([...brokers.paper.orders.values()].some((o) => o.status === "new")).toBe(false);
   });
 
