@@ -106,6 +106,10 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never
   repeated. Trades are flat 40 minutes before the close.
 - Alpaca nets positions and refuses opposing brackets on one symbol, so shorts use a second account.
+- Bots can set price alerts for the owner (`api/_botAlerts.js`): at most two each, checked in code, and
+  a bot's new ones replace its old ones. They live on the account; `src/botAlerts.js` joins them with the
+  device's own alerts on each sync. An alert's `by` is the bot or lead that set it (none means you), and
+  `AlertBy` in `src/bots.jsx` draws the badge.
 - Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser

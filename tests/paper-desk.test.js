@@ -3,6 +3,7 @@ import { jsonBody, request, response } from "./helpers/http.js";
 
 /* An in-memory Redis with just the commands the desk uses. */
 const store = new Map();
+const hashes = new Map();
 vi.mock("../api/_userStore.js", async (importOriginal) => ({
   ...(await importOriginal()),
   authUserId: vi.fn(async (req) => req.headers.authorization?.replace("Bearer ", "") || null),
@@ -10,6 +11,9 @@ vi.mock("../api/_userStore.js", async (importOriginal) => ({
     if (cmd === "GET") return store.get(args[0]) ?? null;
     if (cmd === "SET") { if (args.includes("NX") && store.has(args[0])) return null; store.set(args[0], args[1]); return "OK"; }
     if (cmd === "DEL") return store.delete(args[0]) ? 1 : 0;
+    if (cmd === "HVALS") return [...(hashes.get(args[0]) || new Map()).values()];
+    if (cmd === "HSET") { if (!hashes.has(args[0])) hashes.set(args[0], new Map()); hashes.get(args[0]).set(args[1], args[2]); return 1; }
+    if (cmd === "HDEL") return args.slice(1).filter((f) => hashes.get(args[0])?.delete(f)).length;
     if (cmd === "EVAL" && args[0].includes("DEL")) return store.delete(args[2]) ? 1 : 0;
     return 1;
   }),
@@ -66,9 +70,9 @@ const tick = async () => {
   await done;
   return res;
 };
-const post = async (op, user = "owner") => {
+const post = async (op, user = "owner", extra = {}) => {
   const res = response();
-  const done = handler(request({ body: { op }, headers: user ? { authorization: `Bearer ${user}` } : {} }), res);
+  const done = handler(request({ body: { op, ...extra }, headers: user ? { authorization: `Bearer ${user}` } : {} }), res);
   await vi.runAllTimersAsync();
   await done;
   return { code: res.statusCode, ...jsonBody(res) };
@@ -79,7 +83,7 @@ const by = (bot) => state().trades.filter((t) => t.bot === bot);
 describe("the paper desk", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    store.clear(); urls = []; isOpen = true; spy = 500; closeAt = "2027-01-05T16:00:00-05:00";
+    store.clear(); hashes.clear(); urls = []; isOpen = true; spy = 500; closeAt = "2027-01-05T16:00:00-05:00";
     brokers = { longs: makeBroker(), shorts: makeBroker() };
     Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "longs", ALPACA_PAPER_SECRET: "s", ALPACA_PAPER_KEY_SHORTS: "shorts", ALPACA_PAPER_SECRET_SHORTS: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
     Object.assign(answers, {
@@ -222,7 +226,39 @@ describe("the paper desk", () => {
     spy = 490; at("12:35"); await tick(); at("12:50"); await tick();
     expect(by("scalper")).toHaveLength(1);
     expect(by("scalper")[0]).toMatchObject({ status: "open", side: "long", symbol: "SPY" });
+    expect((await post("alerts")).data.alerts.filter((a) => a.by === "scalper")).toHaveLength(0); // it traded instead
     btFetchVix.mockResolvedValue([]);
+  });
+
+  it("puts the leads' alerts in the owner's account, checked and replaced each day", async () => {
+    answers.Jack = { ...answers.Jack, alerts: [{ symbol: "SPY", level: 505, note: "Breakout level" }, { symbol: "SPY", level: 5050, note: "wrong units" }, { symbol: "GME", level: 20 }, { symbol: "QQQ", level: 495, note: "Tech cracks" }, { symbol: "SPY", level: 490 }] };
+    answers["Uncle Jesse"] = { ...answers["Uncle Jesse"], alerts: [{ symbol: "SPY", level: 497, note: "Trend breaks" }] };
+    answers["Cousin Mike"] = { ...answers["Cousin Mike"], alerts: "nope" };
+    at("10:05"); await tick();
+    let { alerts, owner } = (await post("alerts")).data;
+    expect(owner).toBe(true);
+    expect(alerts.map((a) => [a.by, a.symbol, a.level, a.dir])).toEqual([["jack", "SPY", 505, "above"], ["jack", "QQQ", 495, "below"], ["jesse", "SPY", 497, "below"]]);
+    expect(alerts[0].label).toBe("Breakout level");
+    // Nobody else sees or removes them.
+    expect((await post("alerts", "someone")).data).toEqual({ owner: false, alerts: [] });
+    expect((await post("dismiss", "someone", { ids: [alerts[0].id] })).code).toBe(403);
+    expect((await post("dismiss", "owner", { ids: [alerts[0].id, "../x", 5] })).data.removed).toBe(1);
+    expect((await post("alerts")).data.alerts).toHaveLength(2);
+    // The next day's alerts replace that bot's old ones only.
+    answers.Jack = { ...answers.Jack, alerts: [{ symbol: "SPY", level: 508, note: "New high" }] };
+    answers["Uncle Jesse"] = 529;
+    vi.setSystemTime(new Date("2027-01-06T10:05:00-05:00")); closeAt = "2027-01-06T16:00:00-05:00"; await tick();
+    alerts = (await post("alerts")).data.alerts;
+    expect(alerts.map((a) => [a.by, a.level]).sort()).toEqual([["jack", 508], ["jesse", 497]]);
+  });
+
+  it("trades even when an alert can't be saved", async () => {
+    const { redisCmd } = await import("../api/_userStore.js");
+    const real = redisCmd.getMockImplementation();
+    redisCmd.mockImplementation(async (cmd) => { if (cmd[0].startsWith("H")) throw new Error("storage down"); return real(cmd); });
+    at("10:05"); await tick(); redisCmd.mockImplementation(real);
+    expect(by("jack")[0].status).toBe("open");
+    expect(state().notes.some((n) => /Could not set its alerts/.test(n.text))).toBe(true);
   });
 
   it("starts over only when flat, and keeps the old record", async () => {

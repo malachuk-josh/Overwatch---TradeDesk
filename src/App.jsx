@@ -74,7 +74,8 @@ import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
-import { BotsTab } from "./bots.jsx";
+import { AlertBy, BotsTab, callPaper } from "./bots.jsx";
+import { mergeBotAlerts } from "./botAlerts.js";
 import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
@@ -6379,7 +6380,7 @@ const Toasts = ({ items }) => (
 // and checked against every market sync; a cross fires a desk toast and (when permitted) a browser
 // notification. The desk's data cadence bounds alert latency — this pages you as fast as the tape
 // the app itself sees.
-const AlertsDrawer = ({ open, onClose, alerts, setAlerts, onArm, tickers }) => {
+const AlertsDrawer = ({ open, onClose, alerts, onRemove, onArm, tickers }) => {
   const [sym, setSym] = useState("SPY");
   const [lvl, setLvl] = useState("");
   const closeRef = useRef(null);
@@ -6393,25 +6394,24 @@ const AlertsDrawer = ({ open, onClose, alerts, setAlerts, onArm, tickers }) => {
   if (!open) return null;
   const armed = alerts.filter((a) => !a.triggered);
   const hits = alerts.filter((a) => a.triggered);
-  const removeAlert = (id) => setAlerts((prev) => prev.filter((a) => a.id !== id));
   const liveFor = (symbol) => {
     const t = (tickers || []).find((x) => x.symbol === symbol);
     return Number.isFinite(Number(t?.price)) ? Number(t.price) : null;
   };
   const row = (a) => (
-    <div key={a.id} className="hist-row" style={{ alignItems: "center", opacity: a.triggered ? 0.9 : 1 }}>
+    <div key={a.id} className="hist-row alert-row" style={{ alignItems: "center", opacity: a.triggered ? 0.9 : 1 }}>
+      <AlertBy by={a.by} />
       <span className="chip" style={{ flex: "none", fontSize: 10 }}>{a.symbol}</span>
       <span className="mono" style={{ flex: "none", fontSize: 11.5, color: a.triggered ? C.brass : "var(--text)" }}>
         {a.dir === "above" ? "≥" : "≤"} {fmtNum(a.level, 2)}
       </span>
-      {a.label && <span style={{ fontSize: 11, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{a.label}</span>}
-      {!a.label && <span style={{ flex: 1 }} />}
+      <span className="alert-label">{a.label !== "manual" && a.label}</span>
       {a.triggered
         ? <span className="chip" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }} title={`Crossed at ${fmtNum(a.triggeredPx, 2)}`}>HIT</span>
         : liveFor(a.symbol) == null
           ? <span className="chip" style={{ flex: "none", fontSize: 10, color: C.muted }} title="This symbol has no live quote on the board — the alert checks whenever a sync prices it">no feed</span>
           : <span className="mono" style={{ flex: "none", fontSize: 10.5, color: C.muted }}>{fmtNum(liveFor(a.symbol), 2)}</span>}
-      <button className="btn btn-ghost btn-sm" style={{ flex: "none" }} title="Remove alert" aria-label={`Remove ${a.symbol} ${fmtNum(a.level, 2)} alert`} onClick={() => removeAlert(a.id)}><Trash2 size={12} /></button>
+      <button className="btn btn-ghost btn-sm" style={{ flex: "none" }} title="Remove alert" aria-label={`Remove ${a.symbol} ${fmtNum(a.level, 2)} alert`} onClick={() => onRemove([a.id])}><Trash2 size={12} /></button>
     </div>
   );
   return (
@@ -6426,7 +6426,8 @@ const AlertsDrawer = ({ open, onClose, alerts, setAlerts, onArm, tickers }) => {
         <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.6, marginBottom: 14 }}>
           Arm a level here, from a thesis's <b style={{ color: "var(--text)" }}>Levels that matter</b>, or from any
           Level Map. Alerts check on every data sync while the desk is open, fire a toast, and — if you allow
-          notifications — page you even when the tab is in the background.
+          notifications — page you even when the tab is in the background. The badge shows who set each one: your
+          bots can set them too.
         </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "center" }}>
           <InstrumentSelect value={sym} onChange={setSym} includeWatchlist style={{ flex: 1, minWidth: 0 }} ariaLabel="Alert instrument" />
@@ -6456,7 +6457,7 @@ const AlertsDrawer = ({ open, onClose, alerts, setAlerts, onArm, tickers }) => {
           <>
             <span className="lab-label" style={{ display: "flex", alignItems: "center" }}>
               Triggered · {hits.length}
-              <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setAlerts((prev) => prev.filter((a) => !a.triggered))}>Clear triggered</button>
+              <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => onRemove(hits.map((a) => a.id))}>Clear triggered</button>
             </span>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{hits.map(row)}</div>
           </>
@@ -8072,7 +8073,7 @@ export default function Overwatch() {
   // --- price alerts (audit roadmap Next) ---
   const [alerts, setAlerts] = usePersistentState("overwatch:alerts", []);
   const [alertsOpen, setAlertsOpen] = useState(false);
-  const armAlert = useCallback(({ symbol, level, label = "" }) => {
+  const armAlert = useCallback(({ symbol, level, label = "", by = "" }) => {
     const lv = Number(String(level).replace(/,/g, ""));
     const sym = String(symbol || "").toUpperCase();
     if (!sym || !Number.isFinite(lv) || lv <= 0) { notify("Pick an instrument and a numeric level to arm", "err"); return; }
@@ -8081,9 +8082,40 @@ export default function Overwatch() {
     const dir = Number.isFinite(ref) ? (lv >= ref ? "above" : "below") : "above";
     try { if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission(); } catch { /* unsupported */ }
     const id = uid();
-    setAlerts((prev) => [...prev, { id, symbol: sym, level: lv, dir, label, armedAt: Date.now(), triggered: false }].slice(-40));
+    setAlerts((prev) => [...prev, { id, symbol: sym, level: lv, dir, label, armedAt: Date.now(), triggered: false, ...(by ? { by } : {}) }].slice(-60));
     notify(`Alert armed: ${sym} ${dir} ${fmtNum(lv, 2)}${Number.isFinite(ref) ? "" : " — checks once a sync prices it"}`, "ok", () => setAlerts((prev) => prev.filter((a) => a.id !== id)));
   }, [market.data, notify, setAlerts]);
+  // Alerts the bots set are kept on the account. Pull them with each sync, and tell the account when one
+  // is removed so it goes from your other devices too.
+  const dismissedAlerts = useRef(new Set());
+  const ownsDesk = useRef(true);
+  const alertsRef = useRef(alerts);
+  alertsRef.current = alerts;
+  const removeAlerts = useCallback((ids) => {
+    const account = alertsRef.current.filter((a) => a.account && ids.includes(a.id)).map((a) => a.id);
+    setAlerts((prev) => prev.filter((a) => !ids.includes(a.id)));
+    if (!account.length) return;
+    account.forEach((id) => dismissedAlerts.current.add(id));
+    callPaper("dismiss", auth.getToken, { ids: account }).catch(() => notify("Removed here, but not from your account. It may come back after a refresh.", "err"));
+  }, [auth.getToken, notify, setAlerts]);
+  useEffect(() => {
+    if (!auth.ready) return undefined;
+    if (!auth.signedIn) { ownsDesk.current = true; setAlerts((prev) => mergeBotAlerts(prev, [])); return undefined; }
+    if (!ownsDesk.current) return undefined;
+    let dead = false;
+    callPaper("alerts", auth.getToken).then((data) => {
+      if (dead) return;
+      ownsDesk.current = data.owner;
+      const before = alertsRef.current;
+      const next = mergeBotAlerts(before, data.alerts, dismissedAlerts.current);
+      if (next === before) return;
+      setAlerts((prev) => mergeBotAlerts(prev, data.alerts, dismissedAlerts.current));
+      const fresh = next.filter((a) => !before.some((b) => b.id === a.id)).length;
+      if (fresh) notify(`Your bots set ${fresh} price alert${fresh === 1 ? "" : "s"}`, "ok");
+    }).catch(() => { /* the next sync tries again */ });
+    return () => { dead = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [market.at?.ts, auth.ready, auth.signedIn, auth.userId]);
   // Check every armed alert against each fresh market sync; fire once per alert.
   useEffect(() => {
     const tickers = market.data?.tickers || [];
@@ -8099,10 +8131,11 @@ export default function Overwatch() {
         const hit = a.dir === "above" ? px >= a.level : px <= a.level;
         if (!hit) return a;
         changed = true;
-        notify(`${a.symbol} crossed ${fmtNum(a.level, 2)}${a.label ? ` (${a.label})` : ""} — now ${fmtNum(px, 2)}`, "ok");
+        const who = !a.by ? "" : `${PERSONAS[a.by]?.name || "Scalper"}: `;
+        notify(`${who}${a.symbol} crossed ${fmtNum(a.level, 2)}${a.label ? ` (${a.label})` : ""} — now ${fmtNum(px, 2)}`, "ok");
         try {
           if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-            new Notification(`${a.symbol} alert`, { body: `Crossed ${fmtNum(a.level, 2)}${a.label ? ` (${a.label})` : ""} — now ${fmtNum(px, 2)}` });
+            new Notification(`${a.symbol} alert`, { body: `${who}Crossed ${fmtNum(a.level, 2)}${a.label ? ` (${a.label})` : ""} — now ${fmtNum(px, 2)}` });
           }
         } catch { /* notifications unavailable */ }
         return { ...a, triggered: true, triggeredAt: Date.now(), triggeredPx: px };
@@ -8219,7 +8252,7 @@ export default function Overwatch() {
         break;
       }
       case "alert":
-        armAlert({ symbol: a.symbol, level: a.level, label: a.note || "set by voice" });
+        armAlert({ symbol: a.symbol, level: a.level, label: a.note || "set by voice", by: PERSONAS[a.by] ? a.by : "" });
         break;
       case "note": {
         const line = `• ${String(a.text).trim()}`;
@@ -8547,7 +8580,7 @@ export default function Overwatch() {
         open={alertsOpen}
         onClose={() => setAlertsOpen(false)}
         alerts={alerts}
-        setAlerts={setAlerts}
+        onRemove={removeAlerts}
         onArm={armAlert}
         tickers={market.data?.tickers || []}
       />
