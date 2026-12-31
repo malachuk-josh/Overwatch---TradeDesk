@@ -1,7 +1,7 @@
 // Phone and desktop notifications for the paper trading bots (Web Push). Each device the owner turns on
 // is one entry in Redis. The signing keys are made once and stay on the server, so there is nothing to set up.
 import { createHash } from "node:crypto";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { redisCmd } from "./_userStore.js";
 import { BOTS } from "./_paperLogic.js";
 
