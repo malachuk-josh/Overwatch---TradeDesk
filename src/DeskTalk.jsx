@@ -35,7 +35,7 @@ import AudioLines from "lucide-react/dist/esm/icons/audio-lines.mjs";
 import { PERSONAS } from "./personas.js";
 import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
-import { BrowserListener, DeepgramListener, browserRecognitionAvailable } from "./voice/listeners.js";
+import { BrowserListener, DeepgramListener, browserRecognitionAvailable, listMics, releaseMic, savedMic } from "./voice/listeners.js";
 import { playEarcon, unlockEarcons } from "./voice/earcons.js";
 import { talkStore, useTalkState } from "./voice/talkStore.js";
 
@@ -146,6 +146,14 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const [checkOpen, setCheckOpen] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
   const [lastTurn, setLastTurn] = useState(null);
+
+  // The computer's microphones, the one in use, and how loud it is (drawn straight to the meter).
+  const [mics, setMics] = useState([]);
+  const [micName, setMicName] = useState("");
+  const levelRef = useRef(null);
+  useEffect(() => {
+    if (view === "panel") listMics().then(setMics);
+  }, [view, micName, status]);
 
   const cloudListening = Boolean(setup?.stt);
   const handsFree = mode === "handsfree";
@@ -506,7 +514,11 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         // own recognition stops when you do.
         if (!pushFallback && listener.current?.stop) listener.current.stop();
       },
-      onSilent: (label) => current() && setHint(`Can't hear you on ${label || "your microphone"} yet. If you're talking, check it isn't muted.`),
+      onSilent: (label) => current() && setHint(`Can't hear you on ${label || "your microphone"}. Tap here to pick another.`),
+      onLevel: (n) => {
+        if (levelRef.current) levelRef.current.value = n;
+      },
+      onMic: setMicName,
       onError: (message) => {
         if (!current()) return;
         setError(message);
@@ -652,6 +664,17 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     // listening service it opens now, so you can cut in.
     if (!cloudListening && (status === "speaking" || status === "thinking")) return;
     startListening(cloudListening ? "duplex" : "turn");
+  }
+
+  /** Use this microphone ("" goes back to automatic), starting now if the mic is open. */
+  function pickMic(id) {
+    savedMic(id);
+    setHint(null);
+    const open = Boolean(listener.current);
+    stopListening();
+    releaseMic();
+    setMicName("");
+    if (open) startListening(!handsFree ? "walkie" : cloudListening ? "duplex" : "turn");
   }
 
   // A question sent from elsewhere on the desk (a tapped level). It goes to Jack, and like a typed
@@ -868,6 +891,16 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                     </button>
                   </div>
                   <div className="talk-mode-note">{modeNote}</div>
+                  {cloudListening && mics.length > 0 && (
+                    <label className="talk-mode-note talk-mics">
+                      Microphone
+                      <select className="bd-in" value={mics.some((m) => m.deviceId === savedMic()) ? savedMic() : ""} onChange={(e) => pickMic(e.target.value)}>
+                        <option value="">Automatic{micName && ` (${micName})`}</option>
+                        {mics.map((m) => <option key={m.deviceId} value={m.deviceId}>{m.label}</option>)}
+                      </select>
+                      <meter ref={levelRef} max={6000} aria-label="Microphone level" />
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -891,12 +924,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               </button>
               {checkOpen && <VoiceCheck
                 rows={[
-                  ["Signed in", signedIn ? "yes" : "no"],
                   ["Desk server", !setup ? "checking…" : setup.error ? setup.error : `Claude ${setup.chat ? "on" : "OFF"} · voices ${setup.tts ? "on" : "off"} · listening ${setup.stt ? "on" : "off"}`],
-                  [`${name} speaks with`, voiceLabel],
-                  ["Speak replies", speak ? "on" : "OFF"],
                   ["Listening", `${cloudListening ? "Deepgram" : browserRecognitionAvailable() ? "device recognition" : "not available"} · ${handsFree ? (duplex ? "hands-free" : "hands-free, turn by turn") : "walkie-talkie"}`],
-                  ["Audio session", typeof navigator !== "undefined" && navigator.audioSession ? navigator.audioSession.type : "not supported"],
                   ["Last reply", !lastTurn ? "none yet" : lastTurn.ok ? `text arrived ${lastTurn.at}${lastTurn.voiced ? ", sent to voice" : ", not voiced"}` : `failed ${lastTurn.at}: ${lastTurn.error || "no text"}`],
                   ["Last voice error", voiceError || "none"],
                 ]}
