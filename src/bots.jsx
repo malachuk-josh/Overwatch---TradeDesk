@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Bot from "lucide-react/dist/esm/icons/bot.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import User from "lucide-react/dist/esm/icons/user.mjs";
+import Users from "lucide-react/dist/esm/icons/users.mjs";
 import { LeadMark } from "./home.jsx";
 import { PERSONAS } from "./personas.js";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push.js";
@@ -12,10 +13,11 @@ const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocale
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
-const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value" };
+const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value", desk: "closed by the desk", held: "held as long as the rules allow" };
+const CALL = { pass: "PASSED", long: "CALL", short: "PUT", hold: "HOLDING", close: "CLOSED IT" };
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-/** Calendar days to expiration on the day the trade was opened. Trades never stay open overnight. */
-const dte = (t) => Math.round((Date.parse(t.expiry) - Date.parse(t.day)) / 864e5);
+/** Calendar days to expiration: from today while a trade is open, from the day it was opened once it's over. */
+const dte = (t, today) => Math.round((Date.parse(t.expiry) - Date.parse(["closed", "void"].includes(t.status) ? t.day : today)) / 864e5);
 /** Who set an alert: a desk lead's mark, the scalper's, or yours. */
 export const AlertBy = ({ by }) => {
   const name = !by ? "You" : by === "scalper" ? "Scalper" : PERSONAS[by]?.name || "A bot";
@@ -26,7 +28,7 @@ export const AlertBy = ({ by }) => {
     </span>
   );
 };
-const Mark = ({ id, kind }) => (kind === "lead" ? <LeadMark id={id} size={22} /> : <span className="bot-mark" aria-hidden="true">{kind === "control" ? "?" : <Bot size={13} />}</span>);
+const Mark = ({ id, kind }) => (kind === "lead" ? <LeadMark id={id} size={22} /> : <span className="bot-mark" aria-hidden="true">{kind === "desk" ? <Users size={13} /> : <Bot size={13} />}</span>);
 
 export const callPaper = async (op, getToken, extra = {}) => {
   const token = await getToken();
@@ -98,7 +100,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     <div className="bots-row" key={t.id}>
       <Mark id={t.bot} kind={kindOf(t.bot)} />
       <div>
-        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)} <b>{dte(t)} DTE</b>
+        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
         <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
         <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
       </div>
@@ -142,7 +144,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
 
       <section className="card bots-pad" aria-label="Standings">
         <h3>Standings</h3>
-        <p>Beating the coin flip and simply holding SPY ({pct(data.spyPct)} since the start) is the bar. Under {rules.enoughTrades} trades is too early to judge.</p>
+        <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start). Under {rules.enoughTrades} trades is too early to judge.</p>
         <div className="bots-scroll no-pull">
           <table className="bots-table">
             <thead><tr><th>Bot</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
@@ -172,24 +174,30 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
 
       <section className="card bots-pad">
         <h3>Today's decisions</h3>
-        <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results.</p>
-        {Object.entries(today).filter(([, d]) => d.action).length === 0 && <p>None yet. The desk leads decide between 10 AM and noon ET on trading days; the scalper trades when its setup appears.</p>}
+        <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results. For the Desk Swing Trader all five leads give a view, then Jack decides. It can hold a trade for up to two weeks.</p>
+        {Object.entries(today).filter(([, d]) => d.action).length === 0 && <p>None yet. The desk leads decide between 10 AM and noon ET on trading days; the swing trade is decided after them, and the scalper trades when its setup appears.</p>}
         {Object.entries(today).filter(([, d]) => d.action).map(([id, d]) => (
           <div className="bots-row" key={id}>
             <Mark id={id} kind={kindOf(id)} />
-            <div><b>{nameOf(id)}</b> <span className="chip">{d.action === "pass" ? "PASSED" : `${d.action === "long" ? "CALL" : "PUT"}${d.refused ? " · NOT TAKEN" : ""}`}</span>
-              <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}</div>
+            <div><b>{nameOf(id)}</b> <span className="chip">{CALL[d.action]}{d.refused ? " · NOT TAKEN" : ""}</span>
+              <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}
+              {d.views && (
+                <details className="bots-views">
+                  <summary>What each lead said</summary>
+                  {d.views.map((v) => <p key={v.id}><b>{nameOf(v.id)}</b> · {v.view}{v.view !== "neutral" && v.symbol ? ` ${v.symbol}` : ""}, conviction {v.conviction} of 5. {v.case}</p>)}
+                </details>
+              )}</div>
           </div>
         ))}
       </section>
 
       <section className="card bots-pad">
         <h3>Notebooks</h3>
-        <p className="bots-foot">What each desk lead is working on. It adds an entry every trading day, keeps the last five days, and reads them before the next decision.</p>
+        <p className="bots-foot">What each desk lead is working on, and the desk's swing trade. Each adds an entry every trading day, keeps the last five days, and is read before the next decision.</p>
         {!notebooks.length && <p>Empty until the leads make their first decisions.</p>}
         {notebooks.map((n) => (
           <div className="bots-row" key={n.id}>
-            <Mark id={n.id} kind="lead" />
+            <Mark id={n.id} kind={kindOf(n.id)} />
             <div>
               <b>{nameOf(n.id)}</b>
               {[...n.entries].reverse().map((e) => <p key={e.day} style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}><span className="bots-foot">{shortDay(e.day)}</span>{"\n"}{e.text}</p>)}

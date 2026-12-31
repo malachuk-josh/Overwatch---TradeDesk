@@ -1954,6 +1954,9 @@ body.talk-on .toasts{bottom:92px}
 .bots-pad h3+.bots-row{border-top:none}
 .bots-row>div{flex:1;min-width:0}
 .bots-row .chip{margin-left:6px}
+.bots-views summary{cursor:pointer;padding:8px 0;font-size:12.5px;font-weight:600;color:var(--text)}
+.bots-pad .bots-views p{margin-bottom:8px;overflow-wrap:anywhere}
+.bots-views b{color:var(--text)}
 .bots-res{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn{min-height:44px}}
 

@@ -69,9 +69,9 @@ export const placeEntry = (account, t) => trading(account, "/v2/orders", {
 });
 
 /** The protective stop that rests at the broker. Options can't carry a target alongside it. */
-export const placeStop = (account, t, clientId) => trading(account, "/v2/orders", {
+export const placeStop = (account, t, clientId, qty = t.qty) => trading(account, "/v2/orders", {
   method: "POST",
-  body: { symbol: t.contract, qty: String(t.qty), side: "sell", type: "stop", stop_price: cents(t.floor), time_in_force: "day", client_order_id: clientId },
+  body: { symbol: t.contract, qty: String(qty), side: "sell", type: "stop", stop_price: cents(t.floor), time_in_force: "day", client_order_id: clientId },
 });
 
 export const placeClose = (account, t, qty, clientId) => trading(account, "/v2/orders", {

@@ -95,6 +95,7 @@ describe("the paper desk", () => {
     brokers = { paper: makeBroker() };
     Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "paper", ALPACA_PAPER_SECRET: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
     Object.assign(answers, {
+      views: {}, swing: { action: "pass", symbol: null, stop: null, target: null, reason: "Split desk." },
       Jack: { action: "long", symbol: "SPY", stop: 497, target: 506, reason: "Flows." },
       "Uncle Jesse": { action: "pass", symbol: null, stop: null, target: null, reason: "No confirmation." },
       "Cousin Mike": { action: "short", symbol: "SPY", stop: 503, target: 494, reason: "Crowded." },
@@ -110,7 +111,8 @@ describe("the paper desk", () => {
         if (u.pathname.includes("/options/snapshots/")) {
           const side = u.searchParams.get("type") === "put" ? "P" : "C";
           const under = u.pathname.split("/").pop();
-          return reply({ snapshots: Object.fromEntries([497, 498, 499, 500, 501, 502, 503].map((k) => [`${under}270107${side}00${k}000`, { latestQuote: quote }])) });
+          const exp = u.searchParams.get("expiration_date_gte") > "2027-01-20" ? "270205" : "270107";
+          return reply({ snapshots: Object.fromEntries([497, 498, 499, 500, 501, 502, 503].map((k) => [`${under}${exp}${side}00${k}000`, { latestQuote: quote }])) });
         }
         if (u.pathname.includes("/options/quotes/latest")) return reply({ quotes: Object.fromEntries(u.searchParams.get("symbols").split(",").map((s) => [s, quote])) });
         const each = (v) => Object.fromEntries(u.searchParams.get("symbols").split(",").map((s) => [s, v]));
@@ -121,6 +123,12 @@ describe("the paper desk", () => {
       if (u.host === "api.anthropic.com") {
         const prompt = JSON.parse(init.body).messages[0].content;
         const name = prompt.match(/^You are (.+)\.$/m)[1];
+        const desk = prompt.includes("Give the desk your swing view") ? "view" : prompt.includes("You place the desk's swing trade") ? "swing" : null;
+        if (desk) {
+          prompts[`${desk} ${name}`] = prompt;
+          const a = desk === "swing" ? answers.swing : answers.views?.[name] ?? { view: "long", symbol: "SPY", conviction: 3, case: `${name} sees higher prices.` };
+          return typeof a === "number" ? reply({}, a) : reply({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(a) }] });
+        }
         prompts[name] = prompt;
         return typeof answers[name] === "number" ? reply({}, answers[name]) : reply({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answers[name]) }] });
       }
@@ -150,10 +158,12 @@ describe("the paper desk", () => {
     expect(day.jesse).toMatchObject({ action: "pass" });
     expect(day.ptj.refused).toMatch(/too tight/);
     expect(day.connors.refused).toMatch(/not a symbol/);
-    expect(by("coin")).toHaveLength(1);
-    // Everyone has decided: a second run asks nobody and orders nothing.
+    expect(by("swing")).toHaveLength(0); // the desk meets in a later run
+    at("10:20"); await tick(); // the desk's swing meeting: five views and a decision
+    expect(urls.filter((u) => u.includes("anthropic"))).toHaveLength(11);
+    // Everyone has decided: another run asks nobody and orders nothing.
     const before = urls.filter((u) => u.includes("anthropic") || u.startsWith("POST paper")).length;
-    at("10:20"); await tick();
+    at("10:35"); await tick();
     expect(urls.filter((u) => u.includes("anthropic") || u.startsWith("POST paper")).length).toBe(before);
   });
 
@@ -235,7 +245,7 @@ describe("the paper desk", () => {
     at("10:05"); brokers.paper.dropReply = true; await tick(); await tick();
     const ids = [...brokers.paper.orders.values()].filter((o) => o.side === "buy").map((o) => o.client_order_id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const bot of ["jack", "coin"]) expect(by(bot).filter((t) => t.status !== "void").length).toBeLessThanOrEqual(1);
+    for (const bot of ["jack", "swing"]) expect(by(bot).filter((t) => t.status !== "void").length).toBeLessThanOrEqual(1);
     expect(by("jack")[0].status).toBe("open");
   });
 
@@ -260,6 +270,96 @@ describe("the paper desk", () => {
     store.set("overwatch:paper:lock", "other"); at("10:05");
     expect(jsonBody(await tick()).data.message).toMatch(/already running/);
     expect(store.get("overwatch:paper:lock")).toBe("other");
+  });
+
+  describe("the desk's swing trade", () => {
+    const LONG = { action: "long", symbol: "SPY", stop: 490, target: 520, reason: "The desk leans long.", notebook: "Watching breadth." };
+    const next = (iso, close) => { vi.setSystemTime(new Date(iso)); closeAt = close; };
+    const overnight = () => { for (const o of brokers.paper.orders.values()) if (o.status === "new") o.status = "expired"; };
+    const enter = async () => { answers.swing = LONG; at("10:05"); await tick(); at("10:20"); await tick(); };
+
+    it("asks all five leads, lets Jack decide, and buys about a month out", async () => {
+      await enter();
+      const [t] = by("swing");
+      expect(t).toMatchObject({ status: "open", swing: true, side: "long", expiry: "2027-02-05", stop: 490, target: 520, qty: 20, resting: true });
+      const day = state().days["2027-01-05"].swing;
+      expect(day.action).toBe("long");
+      expect(day.views.map((v) => v.id).sort()).toEqual(["connors", "jack", "jesse", "mike", "ptj"]);
+      for (const n of ["Jack", "Uncle Jesse", "Cousin Mike", "Coach Paul", "Professor Lou"]) expect(prompts["swing Jack"]).toContain(`${n} sees higher prices.`);
+      expect(state().notebooks.swing[0].text).toBe("Watching breadth.");
+      expect(pushes).toEqual([]);
+      const { data } = await post("status");
+      expect(data.rows.find((r) => r.id === "swing")).toMatchObject({ name: "Desk Swing Trader", kind: "desk" });
+      at("10:35"); await tick(); // it meets once a day
+      expect(by("swing")).toHaveLength(1);
+    });
+
+    it("is held overnight with a fresh stop each morning, while day trades go flat", async () => {
+      await enter();
+      at("15:25"); await tick();
+      expect(by("swing")[0].status).toBe("open");
+      expect(state().trades.filter((t) => t.bot !== "swing" && ["open", "closing"].includes(t.status))).toEqual([]);
+      overnight(); next("2027-01-06T09:31:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
+      expect(by("swing")[0]).toMatchObject({ status: "open", resting: true });
+      const stops = [...brokers.paper.orders.values()].filter((o) => o.type === "stop" && o.client_order_id.includes("swing"));
+      expect(stops.map((o) => o.status)).toEqual(["expired", "new"]);
+      answers.swing = { action: "hold", reason: "Thesis intact." };
+      at("10:05"); next("2027-01-06T12:05:00-05:00", closeAt); await tick();
+      expect(prompts["swing Jack"]).toContain("Decide whether to keep it");
+      expect(state().days["2027-01-06"].swing.action).toBe("hold");
+      expect(by("swing")).toHaveLength(1);
+    });
+
+    it("counts what an earlier day's stop already sold", async () => {
+      await enter();
+      const o = [...brokers.paper.orders.values()].find((x) => x.type === "stop" && x.client_order_id.includes("swing"));
+      Object.assign(o, { status: "expired", filled_qty: "5", filled_avg_price: "1", filled_at: new Date().toISOString() });
+      next("2027-01-06T09:31:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
+      const fresh = [...brokers.paper.orders.values()].filter((x) => x.type === "stop" && x.client_order_id.includes("swing")).pop();
+      expect(fresh.qty).toBe("15");
+      premium = 3; spy = 521; next("2027-01-06T09:46:00-05:00", closeAt); await tick();
+      expect(by("swing")[0]).toMatchObject({ status: "closed", how: "target", pnl: 1000 }); // 15 at +$100, 5 at -$100
+    });
+
+    it("closes when the desk says so, and after two weeks at the latest", async () => {
+      await enter(); overnight();
+      answers.swing = { action: "close", reason: "The thesis broke." }; premium = 3;
+      next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
+      expect(by("swing")[0]).toMatchObject({ status: "closed", how: "desk", pnl: 2000 });
+      answers.swing = LONG; next("2027-01-07T12:05:00-05:00", "2027-01-07T16:00:00-05:00"); await tick();
+      expect(by("swing")[1].status).toBe("open");
+      overnight(); next("2027-01-21T09:31:00-05:00", "2027-01-21T16:00:00-05:00"); await tick();
+      expect(by("swing")[1]).toMatchObject({ status: "closed", how: "held" });
+    });
+
+    it("needs three leads, keeps their views for a retry, and refuses a day-trade stop", async () => {
+      answers.views = { Jack: 500, "Uncle Jesse": 500, "Cousin Mike": 500 }; await enter();
+      expect(state().days["2027-01-05"].swing).toMatchObject({ tries: 1 });
+      expect(by("swing")).toHaveLength(0);
+      answers.views = {}; answers.swing = 500; at("10:35"); await tick();
+      expect(state().days["2027-01-05"].swing).toMatchObject({ tries: 2 });
+      answers.swing = { ...LONG, stop: 498, target: 504 }; delete prompts["view Jack"]; at("10:50"); await tick();
+      expect(prompts["view Jack"]).toBeUndefined();
+      expect(state().days["2027-01-05"].swing.refused).toMatch(/too tight/);
+    });
+
+    it("carries an open swing trade over when the record starts again", async () => {
+      await enter();
+      expect((await post("reset")).code).toBe(409); // day trades are open
+      at("15:25"); await tick();
+      expect((await post("reset")).code).toBe(200);
+      expect(state().trades.map((t) => t.bot)).toEqual(["swing"]);
+    });
+
+    it("hides the retired coin flip without erasing it", async () => {
+      await enter();
+      const s = state(); s.trades.push({ ...s.trades[0], id: "old", bot: "coin", status: "closed", exit: 1, pnl: -100, how: "floor" }); s.days["2027-01-05"].coin = { action: "long", reason: "Heads or tails." };
+      store.set("overwatch:paper:v1", JSON.stringify(s));
+      at("10:35"); expect((await tick()).statusCode).toBe(200);
+      const { data } = await post("status");
+      expect(JSON.stringify(data)).not.toMatch(/coin/);
+      expect(by("coin")).toHaveLength(1);
+    });
   });
 
   it("guards the schedule and the owner's controls", async () => {
@@ -356,7 +456,7 @@ describe("the paper desk", () => {
     at("10:05"); await tick();
     expect(prompts.Jack).toContain("Empty. Start it today.");
     expect(state().notebooks.jesse[0].text).toHaveLength(1200);
-    expect(state().notebooks.coin).toBeUndefined();
+    expect(state().notebooks.scalper).toBeUndefined();
     answers.Jack.notebook = "";
     const next = async (day) => { closeAt = `2027-01-${day}T16:00:00-05:00`; vi.setSystemTime(new Date(`2027-01-${day}T10:05:00-05:00`)); await tick(); };
     await next("06"); // an empty entry leaves the log alone
