@@ -7,6 +7,7 @@ import User from "lucide-react/dist/esm/icons/user.mjs";
 import Users from "lucide-react/dist/esm/icons/users.mjs";
 import { LeadMark } from "./home.jsx";
 import { PERSONAS } from "./personas.js";
+import { PnlCalendar } from "./pnlCalendar.jsx";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push.js";
 
 const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
@@ -171,6 +172,8 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         {!current.length && <p>No trades yet today.</p>}
         {current.map(tradeRow)}
       </section>
+
+      <PnlCalendar days={data.profitDays || {}} rows={rows} today={etDay} />
 
       <section className="card bots-pad">
         <h3>Today's decisions</h3>

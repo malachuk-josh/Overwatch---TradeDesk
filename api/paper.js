@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -491,6 +491,7 @@ async function status(req, uid) {
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct, enoughTrades: RULES.enoughTrades },
     ...standings(state, prices),
+    profitDays: profitDays(state),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.
     trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note }) => ({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note })),
