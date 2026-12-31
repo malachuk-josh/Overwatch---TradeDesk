@@ -1172,10 +1172,17 @@ const YAHOO_SYMBOLS = {
 };
 const YAHOO_SCALE = { US10Y: 0.1 };
 
+// The last nine days by date, enough for five sessions around a holiday. Yahoo answers range=5d for
+// futures with no bars at all while their market is shut, but still answers a request by date.
+const recentChartUrl = (ysym, interval, prePost = false) => {
+  const now = Math.floor(Date.now() / 1000);
+  return `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ysym)}?period1=${now - 9 * 86400}&period2=${now}&interval=${interval}&includePrePost=${prePost}`;
+};
+
 const quote = async (symbol) => {
   const ysym = YAHOO_SYMBOLS[symbol] || symbol;
   const scale = YAHOO_SCALE[symbol] || 1;
-  const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ysym)}?range=5d&interval=1d&includePrePost=true`;
+  const url = recentChartUrl(ysym, "1d", true);
   const payload = await fetchJson(url);
   const result = payload?.chart?.result?.[0];
   if (!result) throw new Error(`No quote for ${symbol}`);
@@ -1406,9 +1413,9 @@ const _histFetchOne = async (symbol, period = "d") => {
   const ysym = YAHOO_SYMBOLS[symbol] || symbol;
   const scale = YAHOO_SCALE[symbol] || 1;
   // Hourly bars come straight from Yahoo's 1h interval, which (unlike its buggy 1wk aggregation) is
-  // reliable — the backtester already uses it. 5 trading days easily yields >=7 hourly bars.
+  // reliable — the backtester already uses it. Nine days easily yields >=7 hourly bars.
   if (period === "h") {
-    const payload = await fetchJson(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ysym)}?range=5d&interval=1h&includePrePost=false`);
+    const payload = await fetchJson(recentChartUrl(ysym, "1h"));
     const result = payload?.chart?.result?.[0];
     const bars = result?.indicators?.quote?.[0] || {};
     const ts = result?.timestamp || [];
@@ -1474,8 +1481,9 @@ const _primeBoardHistory = async (symbols, { warm, freshMs, cacheKey, lockKey, p
         if (!bars) throw new Error("empty history");
         warm[sym] = { bars, ts: Date.now() };
       });
-      const failed = settled.filter((r) => r.status === "rejected").length;
-      if (failed) console.error(`${label}: ${failed}/${toRefresh.length} history fetches failed — the strip is skipped for those symbols.`);
+      const missing = toRefresh.filter((_, i) => settled[i].status === "rejected");
+      const failed = missing.length;
+      if (failed) console.error(`${label}: no history for ${missing.join(", ")} — the strip is skipped for those symbols.`);
       if (kvOn && failed < toRefresh.length) {
         const persist = {};
         for (const [sym, entry] of Object.entries(warm)) persist[sym] = entry;
@@ -1517,7 +1525,7 @@ const fetchHistory = async (symbol, period = "d", { from = null, lookbackDays = 
     const scale = YAHOO_SCALE[sym] || 1;
     // Hourly comes straight from Yahoo's reliable 1h interval (no client-side aggregation needed).
     if (period === "h") {
-      const payload = await fetchJson(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ysym)}?range=5d&interval=1h&includePrePost=false`);
+      const payload = await fetchJson(recentChartUrl(ysym, "1h"));
       const result = payload?.chart?.result?.[0];
       const ts = result?.timestamp || [];
       const bars = result?.indicators?.quote?.[0] || {};
@@ -2745,7 +2753,7 @@ const fetchWeeklyBar = async (symbol) => {
 const fetchHourlyBar = async (symbol) => {
   const ysym = YAHOO_SYMBOLS[symbol] || symbol;
   const scale = YAHOO_SCALE[symbol] || 1;
-  const payload = await fetchJson(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ysym)}?range=5d&interval=1h&includePrePost=false`);
+  const payload = await fetchJson(recentChartUrl(ysym, "1h"));
   const result = payload?.chart?.result?.[0];
   const ts = result?.timestamp || [];
   const bars = result?.indicators?.quote?.[0] || {};
