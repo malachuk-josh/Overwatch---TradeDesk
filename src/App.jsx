@@ -8229,6 +8229,14 @@ export default function Overwatch() {
     if (buildTick) generateRef.current();
   }, [buildTick]);
   const talkActionsRef = useRef(null);
+  useEffect(() => {
+    // A tapped bot notification: the app was opened by it, or was already open and is told by the worker.
+    const showBots = () => talkActionsRef.current?.({ action: "view", view: "lab-bots" });
+    if (new URLSearchParams(window.location.search).get("open") === "bots") { window.history.replaceState(null, "", "/"); showBots(); }
+    const onMessage = (e) => { if (e.data?.open === "bots") showBots(); };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, []);
   talkActionsRef.current = (a) => {
     const subView = (pane, view) => {
       // Write the sub-tab's stored value (read when the tab mounts) and tell a mounted one directly.

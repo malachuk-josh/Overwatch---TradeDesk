@@ -6,6 +6,7 @@ import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import User from "lucide-react/dist/esm/icons/user.mjs";
 import { LeadMark } from "./home.jsx";
 import { PERSONAS } from "./personas.js";
+import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push.js";
 
 const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
@@ -31,6 +32,29 @@ export const callPaper = async (op, getToken, extra = {}) => {
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error || `The paper desk answered ${res.status}`);
   return body.data;
+};
+
+/** The notifications switch. It is per device: turning it on here doesn't touch your other ones. */
+const PushSwitch = ({ getToken, notify }) => {
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const problem = pushProblem();
+  useEffect(() => {
+    pushIsOn(getToken).then(setOn, () => {}).finally(() => setBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const flip = async (want) => {
+    setBusy(true);
+    try { await (want ? turnPushOn : turnPushOff)(getToken); setOn(want); notify?.(want ? "Notifications are on for this device." : "Notifications are off for this device.", "ok"); }
+    catch (e) { notify?.(e.message, "err"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <label className="op-feed">
+      <input type="checkbox" role="switch" checked={on} disabled={busy || (!!problem && !on)} onChange={(e) => flip(e.target.checked)} />
+      <span><b>Trade notifications</b> — {problem || "this device is told when a bot opens or closes a trade."}</span>
+    </label>
+  );
 };
 
 export const BotsTab = ({ auth, notify, signIn = null }) => {
@@ -111,6 +135,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
             <button className={`btn btn-sm ${sure ? "btn-danger" : "btn-ghost"}`} disabled={!!busy} onClick={reset}>{sure ? "Tap again to start over" : "Start over"}</button>
           </div>
         )}
+        {owner && <PushSwitch getToken={getToken} notify={notify} />}
       </section>
 
       <section className="card bots-pad" aria-label="Standings">

@@ -33,7 +33,7 @@ export const RULES = Object.freeze({
   enoughTrades: 50,       // fewer closed trades than this is too early to judge
 });
 
-export const emptyState = (now = Date.now()) => ({ version: 1, startedAt: now, checkedAt: null, paused: false, spy: null, days: {}, trades: [], notes: [] });
+export const emptyState = (now = Date.now()) => ({ telling: true, version: 1, startedAt: now, checkedAt: null, paused: false, spy: null, days: {}, trades: [], notes: [] });
 
 export const isOpen = (t) => ["submitting", "open", "closing"].includes(t.status);
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;

@@ -26,6 +26,16 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
   btFetchVix: vi.fn(async () => []),
 }));
 
+const pushes = [];
+let gone = null;
+vi.mock("web-push", () => ({ default: {
+  generateVAPIDKeys: () => ({ publicKey: "pub", privateKey: "priv" }),
+  sendNotification: vi.fn(async (sub, body) => {
+    if (sub.endpoint === gone) throw Object.assign(new Error("gone"), { statusCode: 410 });
+    pushes.push({ to: sub.endpoint, ...JSON.parse(body) });
+  }),
+} }));
+
 const { default: handler } = await import("../api/paper.js");
 
 /* A small options broker: market orders fill at once at the contract's price, stops rest until cancelled. */
@@ -81,7 +91,7 @@ const by = (bot) => state().trades.filter((t) => t.bot === bot);
 describe("the paper desk", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    store.clear(); hashes.clear(); urls = []; isOpen = true; spy = 500; premium = 2; level = 3; closeAt = "2027-01-05T16:00:00-05:00";
+    store.clear(); hashes.clear(); pushes.length = 0; gone = null; urls = []; isOpen = true; spy = 500; premium = 2; level = 3; closeAt = "2027-01-05T16:00:00-05:00";
     brokers = { paper: makeBroker() };
     Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "paper", ALPACA_PAPER_SECRET: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
     Object.assign(answers, {
@@ -357,6 +367,58 @@ describe("the paper desk", () => {
     for (const day of ["07", "08", "11", "12", "13"]) { answers.Jack.notebook = `Entry ${day}`; await next(day); }
     expect(prompts.Jack).toContain("Testing wider stops."); // read before the sixth entry pushes it out
     expect(state().notebooks.jack.map((n) => n.text)).toEqual(["Entry 07", "Entry 08", "Entry 11", "Entry 12", "Entry 13"]);
+  });
+
+  describe("notifications", () => {
+    const device = (n) => ({ endpoint: `https://web.push.apple.com/${n}`, keys: { p256dh: "B".repeat(87), auth: "a".repeat(22) } });
+    const titles = () => pushes.map((p) => p.title);
+
+    it("announces each entry and each close once, to a device that is on", async () => {
+      expect((await post("push-on", "owner", { subscription: device("phone") })).data).toEqual({ on: true });
+      expect(titles()).toEqual(["Bot notifications are on"]);
+      expect((await post("push-status", "owner", { endpoint: device("phone").endpoint })).data).toEqual({ key: "pub", on: true });
+      pushes.length = 0;
+      at("10:05"); await tick();
+      expect(titles().find((t) => t.startsWith("Jack"))).toMatch(/^Jack bought 20 SPY \d+ calls$/);
+      expect(titles().filter((t) => t.includes("Uncle Jesse"))).toEqual([]);
+      const opened = pushes.length;
+      at("10:20"); await tick();
+      expect(pushes).toHaveLength(opened);
+      pushes.length = 0; premium = 3; at("15:25"); await tick();
+      expect(titles().find((t) => t.startsWith("Jack"))).toMatch(/^Jack closed 20 SPY \d+ calls: \+\$/);
+      expect(pushes).toHaveLength(opened);
+      expect(JSON.stringify(pushes)).toContain("Paper trade");
+    });
+
+    it("doesn't announce trades from before it existed", async () => {
+      at("10:05"); await tick();
+      const old = state(); delete old.telling; for (const t of old.trades) delete t.told;
+      store.set("overwatch:paper:v1", JSON.stringify(old));
+      await post("push-on", "owner", { subscription: device("phone") }); pushes.length = 0;
+      at("10:20"); await tick();
+      expect(pushes).toEqual([]);
+      at("15:25"); await tick();
+      expect(titles().every((t) => t.includes(" closed "))).toBe(true);
+      expect(pushes.length).toBeGreaterThan(0);
+    });
+
+    it("stops when turned off, and forgets a device that has gone", async () => {
+      for (const n of ["phone", "laptop", "old"]) await post("push-on", "owner", { subscription: device(n) });
+      await post("push-off", "owner", { endpoint: device("phone").endpoint });
+      pushes.length = 0; gone = device("old").endpoint;
+      at("10:05"); expect((await tick()).statusCode).toBe(200);
+      expect(new Set(pushes.map((p) => p.to))).toEqual(new Set([device("laptop").endpoint]));
+      expect(hashes.get("overwatch:paper:push").size).toBe(1);
+    });
+
+    it("is the owner's alone, and only sends to real notification services", async () => {
+      expect((await post("push-on", "someone", { subscription: device("phone") })).code).toBe(403);
+      expect((await post("push-status", "someone")).code).toBe(403);
+      for (const endpoint of ["http://web.push.apple.com/x", "https://169.254.169.254/x", "https://web.push.apple.com.evil.com/x", "https://web.push.apple.com:8443/x", 5]) {
+        expect((await post("push-on", "owner", { subscription: { ...device("x"), endpoint } })).code).toBe(400);
+      }
+      expect(pushes).toEqual([]);
+    });
   });
 
   it("logs who traded, whether each stop rests, and who sat out", async () => {
