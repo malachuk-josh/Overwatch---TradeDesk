@@ -57,7 +57,7 @@ function recapHtml({ edition, day, trades, satOut, standings: rows, spyPct, star
   const when = day ? `${edition === "wrap" ? "Today" : "Last session"}, ${dayName(day)}` : "Starting soon";
   const out = satOut.map((s) => `<tr><td colspan="3" style="${cell}"><b>${esc(s.bot)}</b> ${muted(esc(s.why))}</td></tr>`).join("");
   const board = rows.map((r) => `<tr><td style="${cell}">${esc(r.bot)}</td><td style="${cell}${mono}">${r.trades} trade${r.trades === 1 ? "" : "s"}</td><td style="${cell}${mono}color:${tone(r.profit)};">${usd(r.profit)}</td></tr>`).join("");
-  const context = started ? ` Holding SPY over the same time: ${pct(spyPct)}. Fewer than ${RULES.enoughTrades} trades is too few to judge.` : "";
+  const context = started ? ` Holding SPY over the same time: ${pct(spyPct)}.` : "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0F172A" style="${table}background-color:#0F172A;color:#E2E8F0;font-family:Arial,Helvetica,sans-serif;margin:20px 0;"><tr><td style="padding:18px 14px;">
 <div style="font-size:17px;font-weight:bold;color:#FFFFFF;">THE DESK'S PAPER TRADES</div>
 <div style="font-size:14px;line-height:1.5;color:#94A3B8;padding-top:4px;">${when} &middot; Simulated trading with fake money, SPY and QQQ options only</div>

@@ -150,7 +150,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
 
       <section className="card bots-pad" aria-label="Standings">
         <h3>Standings</h3>
-        <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start). Under {rules.enoughTrades} trades is too early to judge.</p>
+        <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start).</p>
         <div className="bots-scroll no-pull">
           <table className="bots-table">
             <thead><tr><th>Bot</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
