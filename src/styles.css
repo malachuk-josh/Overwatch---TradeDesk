@@ -1977,7 +1977,6 @@ button.pnl-day.on{box-shadow:0 0 0 2px var(--focus-ring)}
 .pnl-detail div{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 .pnl-detail>b{display:block;padding-bottom:6px}
 .bots-times{font-variant-numeric:tabular-nums}
-.bots-times span{white-space:nowrap}
 .bots-times b{color:var(--text);font-weight:600}
 .bots-res{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn,.pnl-head .btn,.pnl-who .btn{min-height:44px}}
