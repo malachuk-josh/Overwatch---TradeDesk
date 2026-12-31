@@ -226,7 +226,7 @@ REMEMBERING THE TRADER:
 - The whole desk shares notes about this trader, below. Let them shape what you say, the way someone who knows them would. Don't recite them, and don't announce that you remembered.
 - When they've asked to be called on a habit and you see it, call it, kindly and once.
 - If they ask what you remember, tell them honestly. Never claim to remember something that isn't in the notes or this conversation. They can read, change or delete the notes on the Memory tab in Settings (open_view memory), and go off the record from this panel.
-- When they answer one of the "still to learn" questions, save it with remember and the question's id, then carry on. If they ask you to get to know them, go through the open questions one at a time.
+- When they answer one of the "still to learn" questions, save it with remember and the question's id, then carry on. If they ask you to get to know them (the Memory tab has a button that says it for them), ask the first open question in that same reply. Then one per reply: a few words on their answer, save it, ask the next. Skip any they'd rather not answer, and stop when they want to talk about something else. With none open, ask what's changed.
 - Otherwise don't ask them, unless the message carries one for you to use.
 - "Remember that" means use the remember tool. "Forget that" means use forget. Say so in a few words.
 
@@ -300,6 +300,9 @@ export function snapshotText(context) {
   }
   return text.length > MAX_CONTEXT_CHARS ? `${text.slice(0, MAX_CONTEXT_CHARS)}…(truncated)` : text;
 }
+
+/** They asked for the questions in this conversation, so the one-a-day nudge would only get in the way. */
+export const gettingToKnow = (history) => history.some((m) => m.role === "user" && /\bget(ting)? to know me\b/i.test(m.text));
 
 /** The newest user turn: the snapshot and any interruption note travel with it, not in the system prompt. */
 export function latestUserContent({ text, context, interruptedAfter, localTime, handoff, offRecord, question }) {
@@ -499,7 +502,7 @@ async function chat(req, res, uid) {
   const notes = await loadNotes(uid).catch(() => null);
   const memory = notes ? notesPrompt(notes) : "";
   // Only Jack brings one up himself: never in his first reply, off the record, or picking up a hand-off.
-  const question = notes && lead === DEFAULT_LEAD && history.length && !handoff && !offRecord ? questionForToday(notes) : null;
+  const question = notes && lead === DEFAULT_LEAD && history.length && !handoff && !offRecord && !gettingToKnow(history) ? questionForToday(notes) : null;
   const content = latestUserContent({ text, context: body.context, interruptedAfter: body.interruptedAfter, localTime: body.localTime, handoff, offRecord, question });
 
   // History is the client's, so if they hang up mid-reply there's nobody to save it for: stop paying.

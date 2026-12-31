@@ -1673,6 +1673,8 @@ body.talk-on .toasts{bottom:92px}
 .mem p{margin:0;color:var(--muted)}
 .mem h3{margin:10px 0 0;font-size:14px;display:flex;justify-content:space-between;gap:8px}
 .mem progress{width:100%;height:6px;accent-color:var(--brass)}
+.mem-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.mem-top .btn{flex:none}
 .mem-item{display:flex;flex-direction:column;gap:5px}
 .mem-item label{color:var(--text)}
 .mem-row{display:flex;gap:6px;align-items:flex-start}

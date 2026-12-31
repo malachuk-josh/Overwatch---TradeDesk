@@ -1,7 +1,9 @@
 // The Memory tab in Settings: the twenty questions the desk wants answered, and everything else it has
 // noted about you. The server owns the questions and the notes (api/_deskMemory.js).
 import React, { useCallback, useEffect, useState } from "react";
+import Mic from "lucide-react/dist/esm/icons/mic.mjs";
 import X from "lucide-react/dist/esm/icons/x.mjs";
+import { talkStore, useTalkState } from "./voice/talkStore.js";
 
 /** Call one of the desk's memory operations. Throws with a message worth showing. */
 export async function deskMemory(getToken, op, body) {
@@ -40,6 +42,11 @@ export function MemoryTab({ signedIn, getToken }) {
   useEffect(() => {
     if (signedIn) load().catch((e) => setProblem(e.message));
   }, [load, signedIn]);
+  // Answers you give out loud fill in here after each reply.
+  const { live, status } = useTalkState();
+  useEffect(() => {
+    if (signedIn && live && status !== "thinking") load().catch(() => { /* what's on screen stays */ });
+  }, [load, signedIn, live, status]);
   /** Resolves true once it's saved. */
   const edit = async (body) => {
     setProblem("");
@@ -59,7 +66,10 @@ export function MemoryTab({ signedIn, getToken }) {
   const groups = memory.groups.filter((g) => g.notes.length);
   return (
     <div className="mem">
-      <p>All five desk leads read this before they talk to you. The paper trading bots never see it.</p>
+      <div className="mem-top">
+        <p>All five desk leads read this before they talk to you. The paper trading bots never see it.</p>
+        <button type="button" className="btn btn-brass btn-sm" onClick={() => talkStore.ask("Get to know me.", { talk: true })}><Mic size={14} /> Get to know me</button>
+      </div>
       {problem && <div className="talk-error" role="alert">{problem}</div>}
 
       <h3>Twenty questions <span className="mono">{answered} of {memory.questions.length}</span></h3>
