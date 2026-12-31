@@ -61,7 +61,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
   if (!signedIn) return <section className="card bots-pad"><h3>Bots</h3><p>Sign in to see the desk leads trade against each other with paper money.</p>{signIn}</section>;
   if (!data) return <section className="card bots-pad"><p role="status">{error || "Loading the paper desk…"}</p>{error && <button className="btn btn-sm" onClick={() => load()}>Try again</button>}</section>;
 
-  const { setup, rows, trades, today, rules, notes, owner } = data;
+  const { setup, rows, trades, today, rules, notes, owner, notebooks = [] } = data;
   const nameOf = (id) => rows.find((r) => r.id === id)?.name || id;
   const kindOf = (id) => rows.find((r) => r.id === id)?.kind;
   const missing = [
@@ -132,6 +132,21 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
             <Mark id={id} kind={kindOf(id)} />
             <div><b>{nameOf(id)}</b> <span className="chip">{d.action === "pass" ? "PASSED" : `${d.action === "long" ? "CALL" : "PUT"}${d.refused ? " · NOT TAKEN" : ""}`}</span>
               <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}</div>
+          </div>
+        ))}
+      </section>
+
+      <section className="card bots-pad">
+        <h3>Notebooks</h3>
+        <p className="bots-foot">What each desk lead is working on. It adds an entry every trading day, keeps the last five days, and reads them before the next decision.</p>
+        {!notebooks.length && <p>Empty until the leads make their first decisions.</p>}
+        {notebooks.map((n) => (
+          <div className="bots-row" key={n.id}>
+            <Mark id={n.id} kind="lead" />
+            <div>
+              <b>{nameOf(n.id)}</b>
+              {[...n.entries].reverse().map((e) => <p key={e.day} style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}><span className="bots-foot">{shortDay(e.day)}</span>{"\n"}{e.text}</p>)}
+            </div>
           </div>
         ))}
       </section>
