@@ -72,7 +72,7 @@ The desk remembers the trader (`api/_deskMemory.js`): at most 40 one-line notes 
 and read before every reply. Turns are parked in Redis, and when the conversation ends, is quiet for five minutes, or the app
 next opens, one Sonnet call returns the changes and the parked turns are deleted. Under 20 words makes no call. Off the record
 parks nothing. Twenty questions (`QUESTIONS`) are what the desk most needs to know: an answer is a note whose id is the
-question's, so keep the ids stable. The server offers Jack one a day at most (`questionForToday`), never in his first reply.
+question's, so keep the ids stable. The server offers Jack one a day at most (`questionForToday`), never in his first reply; "Get to know me" on the Memory tab has him go through the open ones.
 The trader reads and edits it all on Settings' Memory tab. `isSecret` is checked in code before any note is stored. Never show these notes to the paper trading bots or
 the Thesis Lab without the owner asking: it would change the contest.
 

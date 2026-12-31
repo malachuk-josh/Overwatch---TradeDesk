@@ -704,7 +704,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
 
   // A question sent from elsewhere on the desk (a tapped level). It goes to Jack, and like a typed
   // one it runs inside a tap, so it can switch audio on.
-  function ask(text) {
+  function ask(text, { talk = false } = {}) {
     if (!signedIn || (setup && !setup.chat)) {
       setView("panel");
       return;
@@ -713,6 +713,12 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
     unlockEarcons();
     if (view === "hidden") setView("bar");
     if (status === "speaking" || status === "thinking") interrupt();
+    if (talk && handsFree) {
+      autoListen.current = true;
+      resetIdle();
+      // On the device's own recognition the mic opens once Jack has finished (settle).
+      if (cloudListening && !listener.current) startListening("duplex");
+    }
     if (lead === DEFAULT_LEAD) send(text);
     else {
       pendingQuestion.current = { text };
@@ -724,7 +730,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
   const micRef = useRef(onMic);
   micRef.current = onMic;
 
-  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel"), ask: (t) => askRef.current(t), hush }), [hush]);
+  useEffect(() => talkStore.register({ mic: () => micRef.current(), open: () => setView("panel"), ask: (t, o) => askRef.current(t, o), hush }), [hush]);
   useEffect(() => {
     talkStore.set({ status, lead, leadName: name, live: view !== "hidden", ready: true, handsFree, cloudVoice: Boolean(setup?.tts && (setup.voices?.jack || "none") !== "none") });
   }, [status, lead, name, view, handsFree, setup]);

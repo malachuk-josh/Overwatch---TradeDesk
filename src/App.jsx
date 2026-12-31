@@ -2252,13 +2252,11 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
   );
 };
 
-// Level maps: three cards defaulted to the major index ETFs, each retargetable to ANY watchlist
-// instrument via the header dropdown. Levels come from the points feed when the symbol is part of
-// the index complex, otherwise from the stocklevels endpoint (cached briefly client-side).
-// Three DIFFERENT default names (audit: "three panels, one instrument, today" — the trio used to
-// collapse onto whatever one symbol the user last picked in all three). SPY / QQQ / IWM covers the
-// large-cap, growth and small-cap reads; each panel still remembers its own override.
-const LEVEL_MAP_DEFAULTS = ["SPY", "QQQ", "IWM"];
+// Level maps: the full-width board shows SPY three times over, hourly then daily then weekly. Each
+// card can be retargeted to ANY watchlist instrument and timeframe, and remembers its own. Levels
+// come from the points feed when the symbol is part of the index complex, otherwise from the
+// stocklevels endpoint (cached briefly client-side).
+const LEVEL_MAP_PERIODS = ["h", "d", "w"];
 // Dropdown sub-groups for the level-map ticker picker. Sets referenced lazily so definition order
 // relative to SNAP_*_SET doesn't matter. Anything unmatched falls into a trailing "Other" group.
 const LM_INDEX_SET = new Set(["SPX", "NDX", "DJI", "RUT", "VIX"]);
@@ -2381,10 +2379,10 @@ const LevelMapCandles = ({ symbol, tickers, period = "d" }) => {
   );
 };
 
-const LevelMapCard = ({ defaultSymbol, storeKey, points, tickers, onArmAlert = null }) => {
+const LevelMapCard = ({ defaultSymbol, defaultPeriod = "d", storeKey, points, tickers, onArmAlert = null }) => {
   // Persisted per card so the chosen ticker + daily/weekly timeframe survive a refresh.
   const openLevel = useLevelSheet();
-  const [pref, setPref] = usePersistentState(`overwatch:lm:${storeKey || defaultSymbol}`, { sym: defaultSymbol, period: "d" });
+  const [pref, setPref] = usePersistentState(`overwatch:lm:${storeKey || defaultSymbol}`, { sym: defaultSymbol, period: defaultPeriod });
   const active = pref.sym || defaultSymbol;
   // d = daily (live session), w = weekly (last completed week), h = hourly (last completed hour)
   const period = ["d", "w", "h"].includes(pref.period) ? pref.period : "d";
@@ -2950,8 +2948,8 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         {levelsOpen && (
           <div style={{ padding: "0 12px 12px" }}>
             <div className="grid g-levelmaps pulse-levels-desktop">
-              {LEVEL_MAP_DEFAULTS.map((sym, i) => (
-                <LevelMapCard key={sym} defaultSymbol={sym} storeKey={`d${i}`} points={points} tickers={levelTickers} onArmAlert={onArmAlert} />
+              {LEVEL_MAP_PERIODS.map((p, i) => (
+                <LevelMapCard key={p} defaultSymbol="SPY" defaultPeriod={p} storeKey={`desk${i}`} points={points} tickers={levelTickers} onArmAlert={onArmAlert} />
               ))}
             </div>
             <div className="pulse-levels-mobile">

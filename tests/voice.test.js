@@ -204,6 +204,11 @@ describe("voice desk chat", () => {
     expect(r.writableEnded).toBe(true);
   });
 
+  it("drops the one-a-day question once they've asked to be got to know", () => {
+    expect(voice.gettingToKnow([{ role: "user", text: "Get to know me." }, { role: "assistant", text: "Sure." }])).toBe(true);
+    expect(voice.gettingToKnow([{ role: "assistant", text: "Want me to get to know me?" }, { role: "user", text: "How's the tape?" }])).toBe(false);
+  });
+
   it("carries an interruption note so the lead knows what you didn't hear", () => {
     const content = voice.latestUserContent({ text: "wait, what about bonds?", interruptedAfter: "The tape is heavy." });
     expect(content).toMatch(/interrupted your last reply after hearing: "The tape is heavy\."/);

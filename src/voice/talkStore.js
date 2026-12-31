@@ -30,8 +30,8 @@ export const talkStore = {
   /** Start or stop talking — call from the tap itself. */
   mic: () => commands.mic?.(),
   open: () => commands.open?.(),
-  /** Put a question to the lead in the conversation, as if it had been typed. */
-  ask: (text) => commands.ask?.(text),
+  /** Put a question to Jack, as if it had been typed. `talk` carries on out loud: hands-free opens the mic too. */
+  ask: (text, opts) => commands.ask?.(text, opts),
   /** Stop listening and talking (another voice is about to speak). */
   hush: () => commands.hush?.(),
 };
