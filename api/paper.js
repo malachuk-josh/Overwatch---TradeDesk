@@ -476,7 +476,7 @@ const isOwner = async (req, uid) => {
   return Boolean(email) && (await authUserEmail(req)) === email;
 };
 
-/** The contest's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
+/** The forward test's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
 export async function paperFacts(req, uid) {
   const account = broker.account();
   const state = await loadState();

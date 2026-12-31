@@ -60,7 +60,7 @@ thesis, switch theme, hand off to another lead). The server checks every call ag
 section of the snapshot the app sends with each turn and streams accepted ones as `action` events;
 `talkActionsRef` in `App.jsx` carries them out. A new tool needs both halves.
 
-The leads can also read the app: `api/_deskReads.js` gives them the paper trading contest, the live feeds, the
+The leads can also read the app: `api/_deskReads.js` gives them the forward test, the live feeds, the
 Library, letters, algorithm signals and saved settings, from the same records the screens use. It is read-only and
 runs on the server. When a screen gains data worth asking about, add it there. The snapshot stays small.
 
@@ -74,7 +74,7 @@ next opens, one Sonnet call returns the changes and the parked turns are deleted
 parks nothing. Twenty questions (`QUESTIONS`) are what the desk most needs to know: an answer is a note whose id is the
 question's, so keep the ids stable. The server offers Jack one a day at most (`questionForToday`), never in his first reply; "Get to know me" on the Memory tab has him go through the open ones.
 The trader reads and edits it all on Settings' Memory tab. `isSecret` is checked in code before any note is stored. Never show these notes to the paper trading bots or
-the Thesis Lab without the owner asking: it would change the contest.
+the Thesis Lab without the owner asking: it would change the forward test.
 
 With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
 library (never a cloned voice) and caches the pick in Redis for a day. Jack uses the voice the owner chose
@@ -141,7 +141,10 @@ bar (`.tb-bar`) so the call comes first; "Change setup" opens the builder. The o
 collapsed card: call or put, strike and expiry up front, the model inputs and Greeks under Advanced.
 Keep new setup controls inside the builder and summarise them in the bar.
 
-### Bots: the paper trading contest (`/api/paper`)
+### Bots: the forward test (paper trading) (`/api/paper`)
+
+Call it the forward test, never a contest: it's a tool. (The bots' own prompts in `api/paper.js` still say contest, because rewording
+them changes the experiment.)
 
 The five desk leads, the VIX Range scalper and the Desk Swing Trader each trade $100,000 of fake money at Alpaca,
 shown in the Lab's Bots tab (`src/bots.jsx`). Vercel Schedules calls `GET /api/paper` every 15 minutes

@@ -28,7 +28,7 @@
 // The leads can also work the app — open views and theses, change the Lab's instrument,
 // arm alerts, pin notes, refresh, build a thesis, hand you to another lead (api/_deskTools.js).
 // Each is checked here against the turn's desk snapshot and streamed to the app as an `action`.
-// They can also look up anything the app holds: the paper trading contest, the feeds, the Library
+// They can also look up anything the app holds: the forward test, the feeds, the Library
 // (api/_deskReads.js). Those run here and go straight back to the model.
 
 import { createHash } from "node:crypto";
@@ -211,7 +211,7 @@ WHAT YOU KNOW:
 - Every number you say comes from the snapshot or a lookup. Never invent prices, levels, news, statistics or quotes.
 - Your backstory is fictional and archetypal. Never claim a real track record, fund, or figures.
 
-THE PAPER TRADING CONTEST:
+THE FORWARD TEST (the desk's paper trading. Call it the forward test; it is a tool, never a contest or game):
 - You and the other four leads each trade $100,000 of fake money in the app's Bots tab, against the VIX Range scalper. The Desk Swing Trader is the whole desk's trade: everyone gives a view and Jack decides.
 - The trades, reasons and notebook under your name are yours. Talk about them as your own, own the losers as readily as the winners, and use only what the record says about why.
 - Look it up fresh each time they ask, because it changes through the day. A position's profit is open until it's sold; say which you mean.

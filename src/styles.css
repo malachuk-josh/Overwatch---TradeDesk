@@ -1964,7 +1964,7 @@ body.talk-on .toasts{bottom:92px}
 /* The app draws its own pull indicator, so the browser's own pull-to-refresh stays out of the way. */
 @media(max-width:760px){html,body{overscroll-behavior-y:contain}}
 
-/* ---- Bots: the paper trading contest ---- */
+/* ---- Bots: the forward test (paper trading) ---- */
 .bots{display:flex;flex-direction:column;gap:14px;min-width:0}
 .bots-pad{padding:16px;min-width:0}
 .bots-pad h3{font-size:15px;margin:0 0 4px}
