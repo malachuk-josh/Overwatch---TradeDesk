@@ -119,7 +119,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
       return {
         today, lastCheck: time(state.checkedAt), startedOn: time(state.startedAt), paused: state.paused, problem: state.error || null,
         startingMoneyEach: RULES.bankroll, holdingSpyInsteadPct: board.spyPct,
-        standings: board.rows.map((r, i) => ({ place: i + 1, bot: r.name, totalProfit: r.pnl, ofWhichOpen: r.openPnl, returnPct: r.returnPct, closedTrades: r.trades, winRatePct: r.winRate, averageR: r.avgR, worstDrawdownPct: r.drawdownPct })),
+        standings: board.rows.map((r, i) => ({ place: i + 1, bot: r.name, totalProfit: r.pnl, ofWhichOpen: r.openPnl, returnPct: r.returnPct, closedTrades: r.closed, hasOpenTrade: r.open, winRatePct: r.winRate, averageR: r.avgR, worstDrawdownPct: r.drawdownPct })),
         openTrades: trades.filter(isOpen).map((t) => tradeView(t, prices)),
         closedToday: trades.filter((t) => t.status === "closed" && closeDay(t) === today).map((t) => tradeView(t, prices)),
         decisionsToday: decisions(today),

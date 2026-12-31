@@ -220,13 +220,12 @@ export function standings(state, prices = {}) {
     const wins = closed.filter((t) => t.pnl > 0).length;
     const rs = closed.map((t) => t.r).filter(Number.isFinite);
     return {
-      id, name: bot.name, kind: bot.kind, trades: closed.length,
+      id, name: bot.name, kind: bot.kind, trades: closed.length + (open ? 1 : 0), closed: closed.length, open: Boolean(open),
       pnl: round(equity - RULES.bankroll + openPnl), openPnl,
       returnPct: round(((equity + openPnl) / RULES.bankroll - 1) * 100),
       winRate: closed.length ? Math.round((wins / closed.length) * 100) : null,
       avgR: rs.length ? round(rs.reduce((a, b) => a + b, 0) / rs.length) : null,
       drawdownPct: round(drawdown * 100),
-      early: closed.length < RULES.enoughTrades,
     };
   });
   return { spyPct: spy, rows: rows.sort((a, b) => b.pnl - a.pnl) };
