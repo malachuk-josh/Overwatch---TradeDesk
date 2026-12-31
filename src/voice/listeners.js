@@ -248,6 +248,8 @@ export class BrowserListener {
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") this.events.onError("Microphone access is blocked. Allow it in your browser settings, or type below.");
+      else if (e.error === "audio-capture") this.events.onError("No microphone found. Plug one in or pick it in your computer's sound settings.");
+      else if (e.error === "network") this.events.onError("This browser's speech recognition isn't working. Try Chrome or Edge, or type below.");
       else if (e.error !== "no-speech" && e.error !== "aborted") this.events.onError("I couldn't hear that. Try again.");
     };
     rec.onend = () => {

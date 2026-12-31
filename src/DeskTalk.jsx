@@ -541,6 +541,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
           autoListen.current = false;
           setHint("Hands-free couldn't keep the mic open on this device. Tap the mic for each turn instead.");
         }
+        // Say so when a turn heard nothing; closing without a word looks like a broken button.
+        if (kind === "walkie") setHint("I didn't hear anything. Check your microphone.");
         micChime(false);
         setStatus((s) => (s === "listening" ? "idle" : s));
       },
@@ -739,7 +741,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
             <span className="talk-bar-mark" style={{ "--lead": PERSONAS[lead].color }} aria-hidden="true">{PERSONAS[lead].mark}</span>
             <span className="talk-bar-text">
               <strong>{barLabel}</strong>
-              {barSub && <span className={`talk-bar-last${error ? " is-error" : ""}`}>{barSub}</span>}
+              {barSub && <span className={`talk-bar-last${error ? " is-error" : ""}${error || hint ? " is-note" : ""}`}>{barSub}</span>}
             </span>
           </button>
           <button
