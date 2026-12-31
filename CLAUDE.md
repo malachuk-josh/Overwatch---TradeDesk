@@ -76,7 +76,8 @@ the Library counts Jack's Journal letters. Never show a total there.
 Desktop has a Refresh button that re-pulls the feeds and the library. Phones have no button: pulling
 down from the top of the page reloads the app (`usePullToRefresh` in `App.jsx`, `src/pullRefresh.js`),
 which also picks up a new release. Give any new drag surface the `no-pull` class.
-Opening the app on a phone shows no sync messages unless every feed failed; keep it that way.
+Syncing never shows a pop-up, on any device, whether it works or fails; keep it that way. The Refresh button,
+the cards' feed badges and the retry box on an empty page say what happened.
 
 ### Instruments
 

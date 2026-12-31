@@ -7551,30 +7551,15 @@ export default function Overwatch() {
     }
   }, [auth.signedIn, auth.userId, auth.getToken]);
 
-  const syncAll = async ({ silent = false, opening = false } = {}) => {
-    if (!silent) notify("Syncing the desk — three feeds in flight", "ok");
-    const [marketData, newsData, pointsData] = await Promise.all([
-      refreshMarket(), refreshNews(), refreshPoints(),
-      // Stored content refreshes alongside the live feeds; its outcome does not change the feed
-      // verdict below, so a cloud hiccup can't make three healthy feeds report as a failed sync.
-      reloadLibrary(),
-    ]);
-    const r = [marketData, newsData, pointsData];
-    const qualities = r.filter(Boolean).map((data) => data?._meta?.quality || "live");
-    const degraded = qualities.filter((quality) => quality !== "live");
-    if (!silent) {
-      if (r.every(Boolean) && !degraded.length) notify("Desk synced — all feeds live", "ok");
-      else if (r.some(Boolean)) notify(`Desk synced with degraded data${degraded.length ? ` · ${[...new Set(degraded)].join(", ")}` : ""}`, "err");
-      else notify("Sync failed — hit sync again", "err");
-    } else if (opening && !r.some(Boolean)) notify("The desk couldn't load. Pull down to try again.", "err");
-    return r.every(Boolean) && !degraded.length;
-  };
+  // Syncing never raises a pop-up, on any device and however it goes. The Refresh button shows it
+  // running, each card's badge names its feed's state, and a page with nothing to show offers a retry.
+  // Stored content refreshes alongside the live feeds.
+  const syncAll = () => Promise.all([refreshMarket(), refreshNews(), refreshPoints(), reloadLibrary()]);
 
   useEffect(() => {
     if (!storageReady || autoSyncStarted.current) return;
     autoSyncStarted.current = true;
-    // A phone opens quietly: the sync that comes with opening the app speaks up only if nothing loaded.
-    syncAll({ silent: winW <= 760, opening: true });
+    syncAll();
   }, [storageReady]);
 
   // Pre-warm the economic-calendar embed during idle time after first render, so opening the Calendar
@@ -7623,7 +7608,7 @@ export default function Overwatch() {
       const { market: m, news: n, points: p, syncAll: run } = refreshStateRef.current;
       if (document.visibilityState !== "visible") return;
       if ([m, n, p].some((s) => s.status === "loading")) return;
-      run({ silent: true });
+      run();
     };
     const cur = refreshStateRef.current.market;
     const stale = !cur.at?.ts || Date.now() - cur.at.ts > 2 * 60 * 1000;
