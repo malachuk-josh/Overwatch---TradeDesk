@@ -49,7 +49,8 @@ you browse. The mic has two modes, chosen per device (`overwatch:talk:mode`): wa
 default, where each turn ends when you stop talking and the mic closes; and hands-free, where the
 mic stays open between replies (with `DEEPGRAM_API_KEY`, talking over a lead interrupts; on the
 device's own recognition the mic closes while the lead talks and reopens after). Hands-free lets go
-after three quiet minutes. Leads can work the app with the tools in `api/_deskTools.js` (open a view or sub-tab,
+after three quiet minutes on a phone and an hour on a computer, where it keeps running while you use other apps;
+the browser asks before the page closes on it, and a dropped listening connection reopens by itself. Leads can work the app with the tools in `api/_deskTools.js` (open a view or sub-tab,
 change the Lab instrument, open a saved thesis or brief, arm an alert, pin a note, refresh, build a
 thesis, switch theme, hand off to another lead). The server checks every call against the `nav`
 section of the snapshot the app sends with each turn and streams accepted ones as `action` events;

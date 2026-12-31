@@ -103,7 +103,7 @@ export function browserRecognitionAvailable() {
 }
 
 export class DeepgramListener {
-  /** events: { onInterim(text), onUtterance(text), onError(message), onClose() } */
+  /** events: { onInterim(text), onUtterance(text), onError(message, dropped), onClose() } */
   constructor({ events, getToken, terms = [], pauseMs = DEFAULT_PAUSE_MS }) {
     this.events = events;
     this.getToken = getToken;
@@ -217,7 +217,7 @@ export class DeepgramListener {
       setTimeout(fail, 8000);
     });
     // Only once it's open: a refused connection rejects above, so the caller can fall back at once.
-    ws.onerror = () => this.events.onError("Lost the connection to the listening service.");
+    ws.onerror = () => this.events.onError("Lost the connection to the listening service.", true);
     ws.onclose = () => {
       this.release();
       if (!this.closed) this.events.onClose();
