@@ -129,7 +129,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
       <section className="card bots-pad">
         <div className="bots-head">
           <div>
-            <h3>Paper trading contest</h3>
+            <h3>Forward test</h3>
             <p>{data.checkedAt ? `Each bot started ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Each bot starts"} with ${rules.bankroll.toLocaleString("en-US")} of paper money, only buys SPY and QQQ options, and risks about {rules.riskPct}% a trade.{" "}
               {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
           </div>
@@ -137,7 +137,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         </div>
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}
         {owner && missing.map((m) => <p key={m} className="bots-warn">{m}</p>)}
-        {!owner && !setup.broker && <p className="bots-warn">The contest hasn't started yet.</p>}
+        {!owner && !setup.broker && <p className="bots-warn">The forward test hasn't started yet.</p>}
         {owner && (
           <div className="bots-ctl">
             <button className="btn btn-sm" disabled={!!busy || !setup.broker} onClick={() => load("check")}><RefreshCw size={13} className={busy === "check" ? "spin" : ""} /> {busy === "check" ? "Checking…" : "Check now"}</button>

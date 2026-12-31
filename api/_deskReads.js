@@ -1,4 +1,4 @@
-// What the desk leads can look up while you talk to them: the paper trading contest, the live feeds, the
+// What the desk leads can look up while you talk to them: the forward test, the live feeds, the
 // Library, the Algo Lab's signals and your settings. Import-only. Everything here is read-only, and it
 // reads the same records the app's own screens do. The turn's snapshot stays small; these fill it in.
 import { redisCmd } from "./_userStore.js";
@@ -15,7 +15,7 @@ const PAPER = {
   notebooks: "the leads' own strategy notebooks",
   activity: "the activity log: problems, refusals and notes from each check",
   alerts: "price alerts the bots set",
-  rules: "how the contest works: sizes, limits and times",
+  rules: "how the forward test works: sizes, limits and times",
 };
 const MARKET = {
   board: "every price on the board, today's most-traded stocks and Fear & Greed",
@@ -41,7 +41,7 @@ const section = (o) => ({ type: "string", enum: Object.keys(o) });
 export const READ_TOOLS = Object.freeze([
   {
     name: "read_paper_desk",
-    description: `Read the paper trading contest's live records. Use it for any question about the bots, the leads' own trades, positions, stances, standings or P&L. Sections: ${listed(PAPER)}. Bots: ${Object.entries(BOTS).map(([id, b]) => `${id} = ${b.name}`).join(", ")}.`,
+    description: `Read the live records of the forward test (the desk's paper trading; say "the forward test", never "contest"). Use it for any question about the bots, the leads' own trades, positions, stances, standings or P&L. Sections: ${listed(PAPER)}. Bots: ${Object.entries(BOTS).map(([id, b]) => `${id} = ${b.name}`).join(", ")}.`,
     input_schema: {
       type: "object",
       properties: {
@@ -107,7 +107,7 @@ const decisionView = (id, d) => ({
   ...(d.views ? { views: d.views.map((v) => ({ lead: BOTS[v.id]?.name, view: v.view, symbol: v.symbol, conviction: v.conviction, case: v.case })) } : {}),
 });
 
-/** One section of the contest. `facts` is { state, prices, owner, today } from api/paper.js. */
+/** One section of the forward test. `facts` is { state, prices, owner, today } from api/paper.js. */
 export async function paperSection({ section: what, bot, day, status }, { state, prices, owner, today }) {
   const mine = (id) => BOTS[id] && (!bot || id === bot);
   const decisions = (d) => Object.entries(state.days[d] || {}).filter(([id, x]) => mine(id) && x && typeof x === "object").map(([id, x]) => decisionView(id, x));

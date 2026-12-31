@@ -16,7 +16,7 @@ export const VIEWS = Object.freeze({
   news: "News Intel — the wire",
   calendar: "Calendar — economic events and earnings",
   "lab-algo": "Algo Lab — the backtester and live signal",
-  "lab-bots": "Bots — the paper trading contest between the desk leads and the scalper",
+  "lab-bots": "Bots — the forward test: paper trading by the desk leads and the scalper",
   "lab-thesis": "Thesis Lab — today's thesis and its inputs",
   "library-journal": "Jack's Journal — the published letters",
   "library-theses": "Thesis Archive — every saved thesis",

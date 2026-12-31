@@ -52,7 +52,7 @@ function tradeRow(t) {
 
 function recapHtml({ edition, day, trades, satOut, standings: rows, spyPct, started, dayProfit, paused }) {
   let quiet = "";
-  if (!day || (!started && !trades.length && !satOut.length)) quiet = "The contest hasn't started yet. The desk leads pick between 10:00 AM and noon ET on trading days.";
+  if (!day || (!started && !trades.length && !satOut.length)) quiet = "The forward test hasn't started yet. The desk leads pick between 10:00 AM and noon ET on trading days.";
   else if (!trades.length && !satOut.length) quiet = paused ? "New trades are paused." : "No bot made a decision.";
   const when = day ? `${edition === "wrap" ? "Today" : "Last session"}, ${dayName(day)}` : "Starting soon";
   const out = satOut.map((s) => `<tr><td colspan="3" style="${cell}"><b>${esc(s.bot)}</b> ${muted(esc(s.why))}</td></tr>`).join("");
