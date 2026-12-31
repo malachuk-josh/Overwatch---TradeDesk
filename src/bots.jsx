@@ -14,6 +14,8 @@ const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
 const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value" };
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** Calendar days to expiration on the day the trade was opened. Trades never stay open overnight. */
+const dte = (t) => Math.round((Date.parse(t.expiry) - Date.parse(t.day)) / 864e5);
 /** Who set an alert: a desk lead's mark, the scalper's, or yours. */
 export const AlertBy = ({ by }) => {
   const name = !by ? "You" : by === "scalper" ? "Scalper" : PERSONAS[by]?.name || "A bot";
@@ -96,7 +98,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     <div className="bots-row" key={t.id}>
       <Mark id={t.bot} kind={kindOf(t.bot)} />
       <div>
-        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)}
+        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)} <b>{dte(t)} DTE</b>
         <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
         <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
       </div>
