@@ -224,14 +224,19 @@ export function profitDays(state) {
   return days;
 }
 
+/** An open trade's profit so far, or null when there's no price for its contract. */
+export function openProfit(t, prices = {}) {
+  const last = ["open", "closing"].includes(t.status) ? prices[t.contract]?.last : null;
+  return last > 0 && t.entry > 0 ? round((last - t.entry) * t.qty * 100) : null;
+}
+
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
 export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;
   const rows = Object.entries(BOTS).map(([id, bot]) => {
     const closed = closedOf(state, id);
     const open = state.trades.find((t) => t.bot === id && ["open", "closing"].includes(t.status));
-    const mark = open && prices[open.contract];
-    const openPnl = mark ? round((mark.last - open.entry) * open.qty * 100) : 0;
+    const openPnl = (open && openProfit(open, prices)) || 0;
     let equity = RULES.bankroll, peak = equity, drawdown = 0;
     for (const t of closed) { equity += t.pnl; peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
     const wins = closed.filter((t) => t.pnl > 0).length;

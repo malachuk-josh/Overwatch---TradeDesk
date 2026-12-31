@@ -103,6 +103,12 @@ export async function optionPrices(account, contracts, now = Date.now()) {
   return Object.fromEntries(contracts.flatMap((c) => { const q = optionQuote(data?.quotes?.[c], now); return q ? [[c, q]] : []; }));
 }
 
+/** What Alpaca values each held contract at: { contract: { last } }. It still answers after the close, when quotes stop. */
+export async function heldPrices(account) {
+  const held = await trading(account, "/v2/positions");
+  return Object.fromEntries((Array.isArray(held) ? held : []).filter((p) => Number(p.current_price) > 0).map((p) => [p.symbol, { last: Number(p.current_price) }]));
+}
+
 /** Live prices by symbol: { bid, ask, last }. A symbol with nothing recent is left out. */
 export async function livePrices(account, symbols, now = Date.now()) {
   const q = `symbols=${symbols.join(",")}&feed=iex`;
