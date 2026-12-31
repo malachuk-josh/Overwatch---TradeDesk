@@ -160,7 +160,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
                   <td><span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span></td>
                   <td className={tone(r.pnl)}>{money(r.pnl)}</td>
                   <td className={tone(r.returnPct)}>{pct(r.returnPct)}</td>
-                  <td>{r.trades}{r.early ? "*" : ""}</td>
+                  <td>{r.trades}{r.open ? "*" : ""}</td>
                   <td>{r.winRate == null ? "—" : `${r.winRate}%`}</td>
                   <td>{r.avgR == null ? "—" : r.avgR.toFixed(2)}</td>
                   <td>{r.drawdownPct ? `${r.drawdownPct.toFixed(1)}%` : "—"}</td>
@@ -169,7 +169,6 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
             </tbody>
           </table>
         </div>
-        <p className="bots-foot">* Too early to judge. Open trades count at their current price. Paper fills are close to real ones, not identical.</p>
       </section>
 
       <section className="card bots-pad">
