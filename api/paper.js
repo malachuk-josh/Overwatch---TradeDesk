@@ -447,8 +447,9 @@ export async function check() {
     state.checkedAt = Date.now();
     if (!failed) {
       const value = recordBalance(state, await pricesFor(broker.account(), holding(state)), btEt(state.checkedAt / 1000).day, state.checkedAt, state.broker.marketOpen);
-      // Alpaca's own figure differs by its small fees. A bigger gap means a trade was missed. No balances in the log.
-      if (state.broker.equity > 0) console.log("paper desk balance is off Alpaca's by", (value - state.broker.equity).toFixed(2));
+      // Alpaca's account also holds what retired bots made. Past that, a gap of more than a few dollars means a missed trade.
+      const retired = state.trades.filter((t) => t.status === "closed" && !BOTS[t.bot]).reduce((s, t) => s + t.pnl, 0);
+      if (state.broker.equity > 0) console.log("paper desk balance is off Alpaca's by", (value + retired - state.broker.equity).toFixed(2));
     }
     const news = tradeNews(state);
     await save(); // marked as announced first: a missed notification is better than a repeated one

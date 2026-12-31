@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceNow, recordBalance, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, standings } from "../api/_paperLogic.js";
+import { balanceNow, recordBalance, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, profitDays, standings } from "../api/_paperLogic.js";
 
 const price = { bid: 99.99, ask: 100.01, last: 100 };
 const long = { side: "long", symbol: "SPY", stop: 99, target: 102 };
@@ -137,7 +137,7 @@ describe("scalper bars", () => {
 });
 
 describe("the account's balance", () => {
-  // The first real day: a retired bot's loss still counts, and one swing trade is held overnight.
+  // The first real day, with a retired bot's loss that doesn't count and one swing trade held overnight.
   const book = () => ({ ...emptyState(0), trades: [
     ...[["coin", -1661], ["mike", 2160], ["ptj", 4040], ["jack", 3648], ["scalper", 1177]].map(([bot, pnl], i) => ({ bot, pnl, status: "closed", day: "2026-12-31", exitAt: `2026-12-31T1${5 + i}:00:00Z` })),
     { bot: "swing", status: "open", day: "2026-12-31", contract: "Q", qty: 2, entry: 15.07 },
@@ -145,19 +145,22 @@ describe("the account's balance", () => {
   const at = (last) => ({ Q: { last } });
 
   it("adds up every trade before anything was written down", () => {
-    expect(balanceNow(book(), at(13.31))).toEqual({ value: 1009012, change: 9012, changePct: 0.9, day: "2026-12-31", line: [1000000, 998339, 1000499, 1004539, 1008187, 1009364, 1009012] });
+    expect(balanceNow(book(), at(13.31))).toEqual({ value: 1010673, change: 10673, changePct: 1.07, day: "2026-12-31", line: [1000000, 1002160, 1006200, 1009848, 1011025, 1010673] });
+    // The P&L calendar's own sum for the day.
+    const closed = Object.values(profitDays(book())["2026-12-31"]).flat().reduce((a, b) => a + b, 0);
+    expect(closed + standings(book(), at(13.31)).rows.find((r) => r.id === "swing").openPnl).toBe(10673);
   });
   it("measures a new session from the last one's close, and leaves a holiday alone", () => {
     const state = book();
     recordBalance(state, at(13.31), "2027-01-01", 1, false); // New Year's Day: the last session is written down
     recordBalance(state, at(13.31), "2027-01-01", 2, false);
     expect(state.balance).toMatchObject({ day: "2026-12-31", base: 1000000 });
-    expect(state.balance.line).toHaveLength(6);
+    expect(state.balance.line).toHaveLength(5);
     recordBalance(state, at(14.31), "2027-01-04", 3, true);
-    expect(balanceNow(state, at(15.31))).toEqual({ value: 1009412, change: 400, changePct: 0.04, day: "2027-01-04", line: [1009012, 1009212, 1009412] });
+    expect(balanceNow(state, at(15.31))).toEqual({ value: 1011073, change: 400, changePct: 0.04, day: "2027-01-04", line: [1010673, 1010873, 1011073] });
     recordBalance(state, at(15.31), "2027-01-04", 4, false); // after the close the same day
-    expect(state.balance.line.at(-1)[1]).toBe(1009412);
-    expect(balanceNow(state, {}).value).toBe(1009412); // no price at all: the last one known
+    expect(state.balance.line.at(-1)[1]).toBe(1011073);
+    expect(balanceNow(state, {}).value).toBe(1011073); // no price at all: the last one known
   });
   it("starts at the opening balance", () => {
     expect(balanceNow(emptyState(0), {})).toEqual({ value: 1000000, change: 0, changePct: 0, day: null, line: [1000000, 1000000] });

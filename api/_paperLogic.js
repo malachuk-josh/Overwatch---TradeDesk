@@ -215,15 +215,20 @@ export function openProfit(t, prices = {}) {
 /** What the one account behind all the bots started with. */
 export const ACCOUNT_START = 1_000_000;
 
-/** Every closed trade on the record, retired bots' too, plus what's open at its latest known price. */
-function bookValue(state, prices = {}) {
+/** The trades the P&L calendar counts: a retired bot's are left out, so the balance and the calendar always agree. */
+const shownTrades = (state) => ({ ...state, trades: state.trades.filter((t) => BOTS[t.bot]) });
+
+/** Every closed trade plus what's open at its latest known price. */
+function bookValue(all, prices = {}) {
+  const state = shownTrades(all);
   const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
   const openPnl = open.reduce((s, t) => s + (openProfit(t, prices) ?? openProfit(t, { [t.contract]: { last: t.mark } }) ?? 0), 0);
   return round(ACCOUNT_START + closedOf(state).reduce((s, t) => s + t.pnl, 0) + openPnl);
 }
 
 /** The last session as its closed trades tell it, for a record that has no balance written down yet. */
-function sessionFromTrades(state) {
+function sessionFromTrades(all) {
+  const state = shownTrades(all);
   const closed = closedOf(state).filter((t) => t.exitAt).sort((a, b) => (a.exitAt < b.exitAt ? -1 : 1));
   if (!closed.length) return null;
   const day = closeDay(closed.at(-1));
