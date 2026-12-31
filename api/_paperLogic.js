@@ -46,30 +46,6 @@ export const isOpen = (t) => ["submitting", "open", "closing"].includes(t.status
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 const closedOf = (state, bot) => state.trades.filter((t) => t.status === "closed" && (!bot || t.bot === bot));
-/**
- * What the account is worth now, how far that is from the close before its latest session, and the line
- * between the two: { value, change, changePct, day, line }. `info` and `history` are Alpaca's own records.
- * Its history can count a deposit twice (this account's reads $1,000,000 high), so a history far from what the
- * account is worth is moved back by the round amount it's out by, and anything still far off is left out.
- */
-export function accountValue(info, history, dayOf) {
-  const value = Number(info?.equity);
-  if (!(value > 0)) return null;
-  const near = (v) => Math.abs(v / value - 1) < 0.2;
-  const all = (history?.equity || []).map((v, i) => ({ v: Number(v), t: history.timestamp?.[i] })).filter((p) => p.v > 0);
-  const last = all.at(-1)?.v;
-  const extra = last && !near(last) ? Math.round((last - value) / 100_000) * 100_000 : 0;
-  const seen = all.map((p) => ({ ...p, v: p.v - extra })).filter((p) => near(p.v));
-  // A new account has no earlier close, so its first value stands in.
-  const base = [history?.base_value, history?.base_value - extra, info.last_equity, seen[0]?.v].map(Number).find(near) || value;
-  const every = Math.ceil(seen.length / 60);
-  return {
-    value: round(value), change: round(value - base), changePct: round((value / base - 1) * 100),
-    day: seen.length ? dayOf(seen.at(-1).t) : null,
-    line: [base, ...seen.filter((_, i) => i % every === 0).map((p) => p.v), value].map((v) => round(v)),
-  };
-}
-
 export const equityOf = (state, bot) => RULES.bankroll + closedOf(state, bot).reduce((s, t) => s + t.pnl, 0);
 /** The day a trade closed. Market hours fall on the same date in New York and UTC. */
 export const closeDay = (t) => (t.exitAt || t.day).slice(0, 10);
@@ -234,6 +210,49 @@ export function profitDays(state) {
 export function openProfit(t, prices = {}) {
   const last = ["open", "closing"].includes(t.status) ? prices[t.contract]?.last : null;
   return last > 0 && t.entry > 0 ? round((last - t.entry) * t.qty * 100) : null;
+}
+
+/** What the one account behind all the bots started with. */
+export const ACCOUNT_START = 1_000_000;
+
+/** Every closed trade on the record, retired bots' too, plus what's open at its latest known price. */
+function bookValue(state, prices = {}) {
+  const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
+  const openPnl = open.reduce((s, t) => s + (openProfit(t, prices) ?? openProfit(t, { [t.contract]: { last: t.mark } }) ?? 0), 0);
+  return round(ACCOUNT_START + closedOf(state).reduce((s, t) => s + t.pnl, 0) + openPnl);
+}
+
+/** The last session as its closed trades tell it, for a record that has no balance written down yet. */
+function sessionFromTrades(state) {
+  const closed = closedOf(state).filter((t) => t.exitAt).sort((a, b) => (a.exitAt < b.exitAt ? -1 : 1));
+  if (!closed.length) return null;
+  const day = closeDay(closed.at(-1));
+  let v = ACCOUNT_START + closedOf(state).filter((t) => closeDay(t) < day).reduce((s, t) => s + t.pnl, 0);
+  const base = round(v);
+  return { day, base, line: closed.filter((t) => closeDay(t) === day).map((t) => { v += t.pnl; return [Date.parse(t.exitAt), round(v)]; }) };
+}
+
+/**
+ * Write down the balance at a check: { day, base, line: [[time, value], …] }. A new session starts from the
+ * last one's closing balance. Checks after the close still count for that day; other closed days add nothing.
+ */
+export function recordBalance(state, prices, day, now, marketOpen) {
+  for (const t of state.trades) if (["open", "closing"].includes(t.status) && prices[t.contract]?.last > 0) t.mark = prices[t.contract].last;
+  const value = bookValue(state, prices);
+  if (!state.balance) {
+    state.balance = sessionFromTrades(state);
+    if (state.balance) state.balance.line.push([now, value]);
+  }
+  if (marketOpen && state.balance?.day !== day) state.balance = { day, base: state.balance ? state.balance.line.at(-1)?.[1] ?? state.balance.base : ACCOUNT_START, line: [] };
+  if (state.balance?.day === day) state.balance.line.push([now, value]);
+  return value;
+}
+
+/** The balance now, how far it is from the close before the latest session, and the line between the two. */
+export function balanceNow(state, prices) {
+  const value = bookValue(state, prices);
+  const { day, base, line } = state.balance || sessionFromTrades(state) || { day: null, base: ACCOUNT_START, line: [] };
+  return { value, change: round(value - base), changePct: round((value / base - 1) * 100), day, line: [base, ...line.map(([, v]) => v), value] };
 }
 
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */

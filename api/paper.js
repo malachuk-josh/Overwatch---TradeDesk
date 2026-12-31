@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, accountValue, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -264,7 +264,7 @@ async function run(state, save) {
   const note = (bot, text) => state.notes.push({ at: Date.now(), bot, text });
 
   const [clock, info] = await Promise.all([broker.getClock(account), broker.getAccount(account)]);
-  state.broker = { status: info.status, equity: Number(info.equity), optionsLevel: Number(info.options_trading_level ?? info.options_approved_level ?? 0) };
+  state.broker = { marketOpen: Boolean(clock.is_open), status: info.status, equity: Number(info.equity), optionsLevel: Number(info.options_trading_level ?? info.options_approved_level ?? 0) };
   const toClose = (Date.parse(clock.next_close) - now) / 60_000;
   const live = state.trades.filter(isOpen);
   const prices = clock.is_open ? await broker.livePrices(account, RULES.symbols) : {};
@@ -445,6 +445,11 @@ export async function check() {
       console.error("paper desk run failed:", error?.name, error?.message);
     }
     state.checkedAt = Date.now();
+    if (!failed) {
+      const value = recordBalance(state, await pricesFor(broker.account(), holding(state)), btEt(state.checkedAt / 1000).day, state.checkedAt, state.broker.marketOpen);
+      // Alpaca's own figure differs by its small fees. A bigger gap means a trade was missed. No balances in the log.
+      if (state.broker.equity > 0) console.log("paper desk balance is off Alpaca's by", (value - state.broker.equity).toFixed(2));
+    }
     const news = tradeNews(state);
     await save(); // marked as announced first: a missed notification is better than a repeated one
     await send(news).catch((error) => console.error("push failed:", error?.name));
@@ -476,50 +481,38 @@ const isOwner = async (req, uid) => {
   return Boolean(email) && (await authUserEmail(req)) === email;
 };
 
-// Every open screen asks every few seconds, so an answer is shared for a moment. The line moves slower.
-let loggedAccount = 0, loggedBook = 0;
-let seenAccount = { at: 0 }, seenHistory = { at: 0 };
-async function accountNow(account) {
+/** Prices for SPY, QQQ and the contracts held. Alpaca's price for a position comes first, so a fresh quote replaces it. */
+async function pricesFor(account, open) {
+  if (!account || !open.length) return {};
+  const found = await Promise.all([
+    broker.heldPrices(account), broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract)),
+  ].map((p) => p.catch((error) => { console.warn("open trade prices failed:", error?.message); return {}; })));
+  return Object.assign({}, ...found);
+}
+const holding = (state) => state.trades.filter((t) => ["open", "closing"].includes(t.status));
+
+// Every open screen asks for the balance every few seconds, so an answer is shared for a moment.
+let seenState = { at: 0 }, seenBalance = { at: 0 };
+function balance() {
   const now = Date.now();
-  if (!(now - seenAccount.at < 5_000)) seenAccount = { at: now, data: broker.getAccount(account) };
-  if (!(now - seenHistory.at < 60_000)) seenHistory = { at: now, data: broker.getHistory(account) };
-  const [info, history] = await Promise.all([
-    seenAccount.data.catch((error) => { seenAccount = { at: 0 }; throw error; }),
-    seenHistory.data.catch((error) => { seenHistory = { at: 0 }; console.warn("account history failed:", error?.message); return null; }),
-  ]);
-  const worth = accountValue(info, history, (t) => btEt(t).day);
-  if (now - loggedAccount > 60_000) {
-    loggedAccount = now;
-    console.log("paper desk account:", JSON.stringify({ equity: info?.equity, lastEquity: info?.last_equity, cash: info?.cash, asOf: info?.balance_asof, base: history?.base_value, baseAsOf: history?.base_value_asof, points: history?.equity?.length ?? 0, first: history?.equity?.[0], last: history?.equity?.at(-1), shown: worth && [worth.value, worth.change, worth.changePct, worth.day] }));
+  if (!(now - seenBalance.at < 5_000)) {
+    if (!(now - seenState.at < 30_000)) seenState = { at: now, data: loadState() };
+    seenBalance = { at: now, data: seenState.data.then(async (state) => balanceNow(state, await pricesFor(broker.account(), holding(state)))) };
+    seenBalance.data.catch(() => { seenState = { at: 0 }; seenBalance = { at: 0 }; });
   }
-  return worth;
+  return seenBalance.data;
 }
 
 /** The forward test's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
 export async function paperFacts(req, uid) {
   const account = broker.account();
   const state = await loadState();
-  const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
-  const [worth, ...quotes] = await Promise.all([
-    account ? accountNow(account).catch(() => null) : null,
-    ...(account && open.length ? [
-      broker.heldPrices(account), // first, so a fresh quote replaces it
-      broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract)),
-    ].map((p) => p.catch((error) => { console.warn("open trade prices failed:", error?.message); return {}; })) : []),
-  ]);
-  const prices = Object.assign({}, ...quotes);
-  return { account, worth, state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
+  const prices = await pricesFor(account, holding(state));
+  return { account, worth: balanceNow(state, prices), state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
 }
 
 async function status(req, uid) {
   const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
-  // What the trades add up to, to hold against the account's own figure.
-  if (Date.now() - loggedBook > 60_000) {
-    loggedBook = Date.now();
-    const sum = (list) => Math.round(list.reduce((s, v) => s + (v || 0), 0) * 100) / 100;
-    const closed = state.trades.filter((t) => t.status === "closed");
-    console.log("paper desk book:", JSON.stringify({ since: new Date(state.startedAt).toISOString(), closedAll: sum(closed.map((t) => t.pnl)), byBot: Object.fromEntries([...new Set(closed.map((t) => t.bot))].map((id) => [id, sum(closed.filter((t) => t.bot === id).map((t) => t.pnl))])), closedToday: sum((Object.values(profitDays(state)[today] || {})).flat()), open: state.trades.filter(isOpen).map((t) => [t.bot, t.contract, t.qty, t.entry, prices[t.contract]?.last ?? null, openProfit(t, prices)]) }));
-  }
   return {
     owner, account: worth,
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
@@ -556,10 +549,7 @@ export default async function handler(req, res) {
     if (!["status", "account", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
     const scope = op === "account" ? "account" : ["status", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
     if (!(await consumeRateLimit(req, res, { scope: `paper-${scope}`, identity: uid, limit: scope === "write" ? 10 : 60 }))) return json(res, 429, { error: "Too many requests" });
-    if (op === "account") {
-      const account = broker.account();
-      return json(res, 200, { data: { account: account ? await accountNow(account) : null } });
-    }
+    if (op === "account") return json(res, 200, { data: { account: await balance() } });
     if (op === "alerts") {
       const owner = await isOwner(req, uid);
       return json(res, 200, { data: { owner, alerts: owner ? await readAlerts() : [] } });
