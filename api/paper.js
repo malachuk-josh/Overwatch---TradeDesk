@@ -477,6 +477,7 @@ const isOwner = async (req, uid) => {
 };
 
 // Every open screen asks every few seconds, so an answer is shared for a moment. The line moves slower.
+let loggedAccount = 0, loggedBook = 0;
 let seenAccount = { at: 0 }, seenHistory = { at: 0 };
 async function accountNow(account) {
   const now = Date.now();
@@ -486,7 +487,12 @@ async function accountNow(account) {
     seenAccount.data.catch((error) => { seenAccount = { at: 0 }; throw error; }),
     seenHistory.data.catch((error) => { seenHistory = { at: 0 }; console.warn("account history failed:", error?.message); return null; }),
   ]);
-  return accountValue(info, history, (t) => btEt(t).day);
+  const worth = accountValue(info, history, (t) => btEt(t).day);
+  if (now - loggedAccount > 60_000) {
+    loggedAccount = now;
+    console.log("paper desk account:", JSON.stringify({ equity: info?.equity, lastEquity: info?.last_equity, cash: info?.cash, asOf: info?.balance_asof, base: history?.base_value, baseAsOf: history?.base_value_asof, points: history?.equity?.length ?? 0, first: history?.equity?.[0], last: history?.equity?.at(-1), shown: worth && [worth.value, worth.change, worth.changePct, worth.day] }));
+  }
+  return worth;
 }
 
 /** The forward test's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
@@ -507,6 +513,13 @@ export async function paperFacts(req, uid) {
 
 async function status(req, uid) {
   const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
+  // What the trades add up to, to hold against the account's own figure.
+  if (Date.now() - loggedBook > 60_000) {
+    loggedBook = Date.now();
+    const sum = (list) => Math.round(list.reduce((s, v) => s + (v || 0), 0) * 100) / 100;
+    const closed = state.trades.filter((t) => t.status === "closed");
+    console.log("paper desk book:", JSON.stringify({ since: new Date(state.startedAt).toISOString(), closedAll: sum(closed.map((t) => t.pnl)), closedToday: sum((Object.values(profitDays(state)[today] || {})).flat()), open: state.trades.filter(isOpen).map((t) => [t.bot, t.contract, t.qty, t.entry, prices[t.contract]?.last ?? null, openProfit(t, prices)]) }));
+  }
   return {
     owner, account: worth,
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
