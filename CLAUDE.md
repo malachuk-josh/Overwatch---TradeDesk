@@ -177,7 +177,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `DEEPGRAM_API_KEY` | Listening service (optional — the browser's own recognition without it). Hands-free with it lets you talk over a lead |
 | `FINNHUB_API_KEY` | Real-time US equity/ETF quotes (optional — delayed scanner/Yahoo without it) |
 | `CRON_SECRET` | Bearer token Vercel sends to `GET /api/desk?op=algocron` |
-| `ALPACA_PAPER_KEY` / `ALPACA_PAPER_SECRET` | Alpaca **paper** account for the bots (options level 2 or higher) |
+| `ALPACA_PAPER_KEY` / `ALPACA_PAPER_SECRET` | Alpaca **paper** account for the bots (options level 2 or higher). Alpaca's own `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` work too |
 | `CLERK_SECRET_KEY` | Verify signed-in sessions on protected ops |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key for the Vite client |
 

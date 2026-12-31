@@ -3,20 +3,29 @@
 const PAPER = "https://paper-api.alpaca.markets";
 const DATA = "https://data.alpaca.markets";
 
-/** The paper account the bots share. Its default $100,000 covers every bot's premiums at once. */
-export function account(env = process.env) {
-  const a = { key: env.ALPACA_PAPER_KEY?.trim(), secret: env.ALPACA_PAPER_SECRET?.trim() };
-  return a.key && a.secret ? a : null;
+// Our names first, then Alpaca's own. After that, any other Alpaca-style name counts, but only when it is
+// the only one of its kind, so a key is never paired with another account's secret.
+const NAMES = { key: ["ALPACA_PAPER_KEY", "APCA_API_KEY_ID"], secret: ["ALPACA_PAPER_SECRET", "APCA_API_SECRET_KEY"] };
+const alpacaNames = (env) => Object.keys(env).filter((name) => /alpaca|apca/i.test(name) && env[name]?.trim()).sort();
+
+function nameOf(half, env) {
+  const known = NAMES[half].find((name) => env[name]?.trim());
+  if (known) return known;
+  const others = alpacaNames(env).filter((name) => (half === "secret" ? /secret/i.test(name) : /key|id$/i.test(name) && !/secret/i.test(name)));
+  return others.length === 1 ? others[0] : null;
 }
 
-/** Which key names this server can't see, and any similar names it can. Names only, never values. */
-export function keyNames(env = process.env) {
-  const wanted = ["ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"];
-  return {
-    missing: wanted.filter((name) => !env[name]?.trim()),
-    similar: Object.keys(env).filter((name) => /alpaca|apca/i.test(name) && !wanted.includes(name)).sort().slice(0, 6),
-  };
+/** The paper account the bots share. Its default $100,000 covers every bot's premiums at once. */
+export function account(env = process.env) {
+  const key = nameOf("key", env), secret = nameOf("secret", env);
+  return key && secret ? { key: env[key].trim(), secret: env[secret].trim() } : null;
 }
+
+/** What's missing, and the Alpaca-style names this server does see. Names only, never values. */
+export const keyNames = (env = process.env) => ({
+  missing: ["key", "secret"].filter((half) => !nameOf(half, env)).map((half) => NAMES[half][0]),
+  similar: alpacaNames(env).slice(0, 6),
+});
 
 async function call(account, url, { method = "GET", body } = {}) {
   const res = await fetch(url, {
