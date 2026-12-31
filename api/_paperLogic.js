@@ -200,6 +200,13 @@ export function ownRecord(state, bot, day) {
   };
 }
 
+/** Profit of every closed trade by the day it closed: { day: { bot: [profit, …] } }. Retired bots are left out. */
+export function profitDays(state) {
+  const days = {};
+  for (const t of closedOf(state)) if (BOTS[t.bot]) ((days[closeDay(t)] ||= {})[t.bot] ||= []).push(t.pnl);
+  return days;
+}
+
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
 export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;

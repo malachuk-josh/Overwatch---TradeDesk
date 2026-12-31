@@ -126,6 +126,7 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - The owner can turn on push notifications per device (`api/_push.js`, `src/push.js`, `public/sw.js`). Each run
   announces trades that opened or closed since the last one, once each (`told` on the trade). The signing keys
   are generated and kept in Redis. `sw.js` must never get a fetch handler, or it could pin an old version.
+- The P&L calendar (`src/pnlCalendar.jsx`) counts closed trades on the day they closed (`profitDays`), never open ones.
 - Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser
