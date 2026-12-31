@@ -158,6 +158,8 @@ export class DeepgramListener {
     if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
     this.source = this.ctx.createMediaStreamSource(this.stream);
     this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
+    // A muted or wrong microphone sends pure silence, which would otherwise look like patient listening.
+    let quiet = 0;
     this.processor.onaudioprocess = (e) => {
       if (ws.readyState !== WebSocket.OPEN) return;
       const input = e.inputBuffer.getChannelData(0);
@@ -167,6 +169,12 @@ export class DeepgramListener {
         pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
       }
       ws.send(pcm.buffer);
+      if (quiet < 0) return;
+      quiet = pcm.some((v) => v > 30 || v < -30) ? -1 : quiet + input.length / this.ctx.sampleRate;
+      if (quiet > 4) {
+        quiet = -1;
+        this.events.onSilent?.(this.stream?.getAudioTracks()[0]?.label);
+      }
     };
     this.source.connect(this.processor);
     // A muted output keeps the processor running without playing the mic back.
@@ -248,8 +256,8 @@ export class BrowserListener {
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") this.events.onError("Microphone access is blocked. Allow it in your browser settings, or type below.");
-      else if (e.error === "audio-capture") this.events.onError("No microphone found. Plug one in or pick it in your computer's sound settings.");
-      else if (e.error === "network") this.events.onError("This browser's speech recognition isn't working. Try Chrome or Edge, or type below.");
+      else if (e.error === "audio-capture") this.events.onError("No microphone found. Check your sound settings.");
+      else if (e.error === "network") this.events.onError("Speech recognition isn't working here. Try Chrome or Edge.");
       else if (e.error !== "no-speech" && e.error !== "aborted") this.events.onError("I couldn't hear that. Try again.");
     };
     rec.onend = () => {

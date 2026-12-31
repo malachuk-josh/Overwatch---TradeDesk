@@ -621,6 +621,7 @@ async function sttToken(req, res, uid) {
     return json(res, 502, { error: "Couldn't start listening." });
   }
   const { access_token: token } = await grant.json();
+  console.log(`[voice] listening token issued=${Boolean(token)}`);
   // The trader's own board symbols ride along so their names come through too.
   const extra = String(opOf(req).get("terms") || "")
     .split(",")
