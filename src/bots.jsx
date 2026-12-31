@@ -100,7 +100,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     <div className="bots-row" key={t.id}>
       <Mark id={t.bot} kind={kindOf(t.bot)} />
       <div>
-        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
+        <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b> at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
         <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
         <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
       </div>
