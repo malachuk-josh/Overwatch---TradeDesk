@@ -2018,10 +2018,10 @@ button.pnl-day.on{box-shadow:0 0 0 2px var(--focus-ring)}
 @media(max-width:520px){.alert-row{flex-wrap:wrap;row-gap:5px}.alert-row .alert-label{order:9;flex:1 0 100%;white-space:normal}.alert-row .alert-by{margin-right:auto}}
 
 /* ========== GRAPHITE ========== */
-/* Neutral charcoal, solid panels, orange for "you can press this". Same four roots as light mode: the
+/* Near-black page, charcoal cards that stand off it, orange for "you can press this". Same four roots as light mode: the
    nav, talk layer and sheets are portaled, so each carries the theme's class itself. */
 .bd-root.graphite,.bd-bottom-nav.graphite,.talk-layer.graphite,.sheet-wrap.graphite{
-  --ink:#1D1D1F; --panel:#29292C; --panel2:#232326; --panel3:#36363A;
+  --ink:#101012; --panel:#29292C; --panel2:#232326; --panel3:#36363A;
   --line:#3C3C41; --line2:#505057;
   --text:#F2F0ED; --muted:#B5B2AE; --faint:#A09D99;
   --brass:#FF9466; --brass-dim:rgba(255,148,102,.17);
@@ -2036,9 +2036,10 @@ button.pnl-day.on{box-shadow:0 0 0 2px var(--focus-ring)}
   --chart-rail:#8B8890; --chart-axis:#48484E;
   --chart-spot:#F2F0ED; --chart-spot-ink:#1D1D1F;
 }
-html:has(.bd-root.graphite){background:#1D1D1F}
+html:has(.bd-root.graphite){background:#101012}
 .bd-root.graphite{background-image:none}
-.bd-root.graphite::before{background:#1D1D1F}
+.bd-root.graphite .bd-topbar{background:#1A1A1C}
+.bd-root.graphite::before{background:#1A1A1C}
 .bd-root.graphite .card{background:var(--panel);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 .bd-root.graphite .bd-mark{background:var(--panel3)}
 .bd-root.graphite :is(.internals-section,.internals-scorecard,.calendar-summary-tile){background:var(--panel2)}
