@@ -345,6 +345,13 @@ export async function check() {
     await save();
     const open = state.trades.filter(isOpen).length;
     console.log("paper desk:", message, `${open} open, ${state.trades.length} total`);
+    // Enough to tell from the logs alone who traded, what is protected and what went wrong. No reasoning, no balances.
+    const today = btEt(state.checkedAt / 1000).day;
+    const held = state.trades.filter((t) => isOpen(t) || t.day === today).map((t) => `${t.bot} ${t.contract} x${t.qty} ${t.status}${t.status === "open" ? (t.resting ? " stop resting" : " no stop") : ""}${t.how ? ` (${t.how})` : ""}`);
+    const calls = Object.entries(state.days[today] || {}).filter(([, d]) => d?.action || d?.tries).map(([id, d]) => `${id} ${d.action || `no answer x${d.tries}`}${d.refused ? ` refused: ${d.refused}` : ""}`);
+    if (held.length) console.log("paper desk trades:", held.join("; "));
+    if (calls.length) console.log("paper desk decisions:", calls.join("; "));
+    for (const n of state.notes.filter((x) => x.at >= state.checkedAt - 60 * 60_000)) console.log("paper desk note:", n.bot, n.text);
     return { message, failed };
   });
   return result || { message: "Another check is already running." };
