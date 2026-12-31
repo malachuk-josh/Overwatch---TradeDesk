@@ -81,6 +81,7 @@ import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
+import { THEMES, isTheme, layoutTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
 
 /* ================================================================
    OVERWATCH // DAILY BIAS DESK
@@ -480,15 +481,18 @@ const InstrumentSelect = ({ value, onChange, className = "bd-in", style, noneLab
 );
 
 const C = {
-  bull: "#22C55E",
-  bear: "#EF4444",
-  brass: "#3B82F6",
-  info: "#38BDF8",
+  // Vars, so inline colours follow the theme. For a see-through version use soft(), never an alpha suffix.
+  bull: "var(--bull)",
+  bear: "var(--bear)",
+  brass: "var(--brass)",
+  info: "var(--info)",
   // CSS var, not a literal: ~75 inline styles use C.muted, and a literal grey tuned for the dark
   // theme landed at ~1.8:1 on white (the audit's BUG-05). The var resolves per theme. Never
   // concatenate an alpha suffix onto this one.
   muted: "var(--muted)",
 };
+
+const soft = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
 const SETTINGS_KEY = "overwatch:settings";
 const HISTORY_KEY = "overwatch:history";
@@ -1593,7 +1597,7 @@ const FearGreedGauge = ({ data }) => {
             borderRadius: "50%",
             background: color,
             border: "3px solid #E2E8F0",
-            boxShadow: `0 0 16px ${color}cc, 0 2px 5px rgba(0,0,0,.45)`,
+            boxShadow: `0 0 16px ${soft(color, 80)}, 0 2px 5px rgba(0,0,0,.45)`,
             transform: "translateX(-50%)",
             transition: "left 1s cubic-bezier(.22,1,.36,1)",
           }}
@@ -1640,7 +1644,7 @@ const ConvictionPips = ({ n, bias }) => {
   return (
     <div className="pips" title={`Conviction ${n}/10 — how aligned the five weighted pillars are. Separate from Score (Score = direction + strength; Conviction = agreement).`}>
       {Array.from({ length: 10 }).map((_, i) => (
-        <span key={i} className="pip" style={i < n ? { background: color, borderColor: color, boxShadow: `0 0 7px ${color}66` } : {}} />
+        <span key={i} className="pip" style={i < n ? { background: color, borderColor: color, boxShadow: `0 0 7px ${soft(color, 40)}` } : {}} />
       ))}
       <span className="mono" style={{ fontSize: 11, color: C.muted, marginLeft: 6 }}>CONV {n}/10</span>
     </div>
@@ -1757,7 +1761,7 @@ const MiniCandle = ({ low, high, price, dayOpen, previousClose, decimals = 0, li
   const bullish = close >= open;
   const flat = Math.abs(close - open) < Math.max((high - low) * 0.05, 0.15);
   const toneClass = flat ? "flat" : bullish ? "bull" : "bear";
-  const glow = flat ? "#3B82F6" : bullish ? C.bull : C.bear;
+  const glow = flat ? "var(--brass)" : bullish ? C.bull : C.bear;
   return (
     <div
       className={`mini-candle${live ? " mini-candle-live" : ""}`}
@@ -2172,11 +2176,11 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
         ))}
         {/* even-split anchor: where every pillar would sit if weighted equally — vertices outside this
             ring are overweight, inside are underweight, giving the shape a fixed reference to read against */}
-        <polygon points={polygon(evenSplit)} fill="none" stroke="#3B82F6" strokeWidth="1" strokeDasharray="3 3" opacity="0.45" />
+        <polygon points={polygon(evenSplit)} fill="none" stroke="var(--brass)" strokeWidth="1" strokeDasharray="3 3" opacity="0.45" />
         {/* Caption sits under the ring's BOTTOM edge midpoint — for an odd pillar count no spoke runs
             straight down, so it can't collide with a vertex handle the way it did on the top spoke
             (at balanced weights the Technicals vertex lands exactly where the caption used to). */}
-        <text x={cx} y={cy + outer * (evenSplit / max) * Math.cos(Math.PI / n) + 10} textAnchor="middle" fill="#3B82F6" fontSize="7.5" opacity="0.7" fontFamily="JetBrains Mono, monospace">even {fmtPct(evenSplit)}%</text>
+        <text x={cx} y={cy + outer * (evenSplit / max) * Math.cos(Math.PI / n) + 10} textAnchor="middle" fill="var(--brass)" fontSize="7.5" opacity="0.7" fontFamily="JetBrains Mono, monospace">even {fmtPct(evenSplit)}%</text>
         {data.map((d, i) => {
           const [x1, y1] = point(i, 0);
           const [x2, y2] = point(i, max);
@@ -2191,11 +2195,11 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
                   <tspan fill={d.score > 3 ? C.bull : d.score < -3 ? C.bear : C.brass} fontWeight="700"> {d.score > 0 ? "+" : ""}{d.score}</tspan>
                 )}
               </text>
-              <text x={lx} y={ly + 8} textAnchor="middle" dominantBaseline="middle" fill="#3B82F6" fontSize="10.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">{fmtPct(d.v)}%</text>
+              <text x={lx} y={ly + 8} textAnchor="middle" dominantBaseline="middle" fill="var(--brass)" fontSize="10.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">{fmtPct(d.v)}%</text>
             </g>
           );
         })}
-        <polygon points={valuePolygon} fill="rgba(59,130,246,.24)" stroke="#3B82F6" strokeWidth="2" />
+        <polygon points={valuePolygon} fill="rgba(var(--acc-rgb),.24)" stroke="var(--brass)" strokeWidth="2" />
         {data.map((d, i) => {
           const [x, y] = point(i, d.v);
           return (
@@ -2218,10 +2222,10 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
                   aria-valuetext={`${fmtPct(data[i].v)} percent`}
                 />
               )}
-              <circle cx={x} cy={y} r={drag === i ? 7 : 5} fill="#3B82F6" stroke="#020617" strokeWidth="1.5" style={{ pointerEvents: "none" }} />
+              <circle cx={x} cy={y} r={drag === i ? 7 : 5} fill="var(--brass)" stroke="var(--ink)" strokeWidth="1.5" style={{ pointerEvents: "none" }} />
               {drag === i && (
                 <g style={{ pointerEvents: "none" }}>
-                  <rect x={x - 17} y={y - 26} rx="3" width="34" height="16" fill="#3B82F6" />
+                  <rect x={x - 17} y={y - 26} rx="3" width="34" height="16" fill="var(--brass)" />
                   <text x={x} y={y - 14.5} textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">{fmtPct(d.v)}%</text>
                 </g>
               )}
@@ -2240,7 +2244,7 @@ const FactorRadarChart = ({ weights, onChange, scores = null }) => {
           >
             <title>Reset to an even split</title>
             <circle cx={cx} cy={cy} r="14" fill="transparent" />
-            <circle cx={cx} cy={cy} r="3.5" fill="#475569" stroke="#020617" strokeWidth="1" />
+            <circle cx={cx} cy={cy} r="3.5" fill="#475569" stroke="var(--ink)" strokeWidth="1" />
           </g>
         )}
       </svg>
@@ -2333,7 +2337,7 @@ const CandleStrip = ({ candles, decimals = 2, live = false, period = "d", livePr
         const up = c.c >= c.o;
         const flat = Math.abs(c.c - c.o) < Math.max((c.h - c.l) * 0.05, Number.EPSILON);
         const toneClass = flat ? "flat" : up ? "bull" : "bear";
-        const glow = flat ? "#3B82F6" : up ? C.bull : C.bear;
+        const glow = flat ? "var(--brass)" : up ? C.bull : C.bear;
         const wickTop = yFor(c.h);
         const wickHeight = Math.max(yFor(c.l) - wickTop, 1);
         const bodyTop = yFor(Math.max(c.o, c.c));
@@ -3208,7 +3212,7 @@ const NewsTab = ({ news, onRefresh, onAddNote, pinnedTitles = null, inSplit = fa
               <div className="news-top">
                 {h.rank && <span className="chip b-info">#{h.rank}</span>}
                 <span className={`chip ${CAT_TONE[h.category] || ""}`}>{h.category}</span>
-                <span className="chip" style={{ color: sentColor(h.sentiment), borderColor: sentColor(h.sentiment) + "66" }}>{h.sentiment}</span>
+                <span className="chip" style={{ color: sentColor(h.sentiment), borderColor: soft(sentColor(h.sentiment), 40) }}>{h.sentiment}</span>
                 <ImpactBars n={h.impact} />
                 <span className="news-meta">{h.source}{h.timeAgo ? ` · ${h.timeAgo}` : ""}</span>
               </div>
@@ -3228,7 +3232,7 @@ const NewsTab = ({ news, onRefresh, onAddNote, pinnedTitles = null, inSplit = fa
                 return (
                   <button
                     className="btn btn-ghost btn-sm news-add"
-                    style={pinned ? { color: C.brass, borderColor: "rgba(59,130,246,.45)" } : undefined}
+                    style={pinned ? { color: C.brass, borderColor: "rgba(var(--acc-rgb),.45)" } : undefined}
                     title={pinned ? "Pinned to the desk note — click to unpin" : "Pin to the desk note — it feeds the next thesis (Thesis inputs → Desk note)"}
                     aria-pressed={pinned}
                     onClick={() => onAddNote(h.title)}
@@ -3363,7 +3367,7 @@ const CalendarGroup = ({ label, items = [], empty, mode = "time", showTitle = tr
           {c.note && c.structural && <div className="cal-note">{c.note}</div>}
           {(c.period || c.source) && <div className="cal-meta">{[c.period, c.source].filter(Boolean).join(" · ")}</div>}
         </span>
-        <span className="cal-imp" style={{ background: calendarImpactColor(c.importance), boxShadow: c.importance === "high" ? `0 0 7px ${C.bear}99` : "none" }} title={c.importance} />
+        <span className="cal-imp" style={{ background: calendarImpactColor(c.importance), boxShadow: c.importance === "high" ? `0 0 7px ${soft(C.bear, 60)}` : "none" }} title={c.importance} />
       </div>
     )) : (
       <div style={{ color: C.muted, fontSize: 12.5 }}>{empty}</div>
@@ -3493,7 +3497,7 @@ const CalendarTab = ({ points, onRefresh, inSplit = false, lightMode = false }) 
             <Card icon={History} title="Recent catalysts" sub="High-impact events from the past 7 days — context for recent price action">
               <div style={{ display: "flex", flexDirection: "column" }}>
                 {groups.recent.map((c, i) => (
-                  <div className={`recent-row${c.structural ? " structural" : ""}`} key={`recent-${i}`} style={c.structural ? { background: "linear-gradient(90deg,rgba(59,130,246,.06),transparent)", borderLeft: "2px solid var(--brass)", paddingLeft: 10, borderRadius: 4 } : {}}>
+                  <div className={`recent-row${c.structural ? " structural" : ""}`} key={`recent-${i}`} style={c.structural ? { background: "linear-gradient(90deg,rgba(var(--acc-rgb),.06),transparent)", borderLeft: "2px solid var(--brass)", paddingLeft: 10, borderRadius: 4 } : {}}>
                     <span className="recent-date">{calendarDateLabel(c.date) || c.date}</span>
                     <span className="recent-ev">
                       {c.event}
@@ -3506,7 +3510,7 @@ const CalendarTab = ({ points, onRefresh, inSplit = false, lightMode = false }) 
                         {c.actual != null && <span className="recent-actual" title="Actual">act {calFig(c.actual)}</span>}
                       </span>
                     )}
-                    <span className="cal-imp" style={{ background: calendarImpactColor(c.importance), boxShadow: c.importance === "high" ? `0 0 7px ${C.bear}99` : "none" }} title={c.importance} />
+                    <span className="cal-imp" style={{ background: calendarImpactColor(c.importance), boxShadow: c.importance === "high" ? `0 0 7px ${soft(C.bear, 60)}` : "none" }} title={c.importance} />
                   </div>
                 ))}
               </div>
@@ -3556,7 +3560,7 @@ const RegimeScoreRail = ({ score, leftLabel = "Defensive", rightLabel = "Constru
     <div className="regime-rail-wrap">
       <div className="regime-rail">
         <span className="regime-zero" />
-        <span className="regime-caret" style={{ left: `${left}%`, background: color, boxShadow: `0 0 12px ${color}66` }} />
+        <span className="regime-caret" style={{ left: `${left}%`, background: color, boxShadow: `0 0 12px ${soft(color, 40)}` }} />
       </div>
       <div className="regime-rail-labels">
         <span>{leftLabel}</span>
@@ -3959,9 +3963,9 @@ const VolStructureMap = ({ detail = {} }) => {
           <div className="vol-premium-bar">
             <div className="vol-premium-center" />
             {premium > 0 ? (
-              <div className="vol-premium-fill" style={{ left: "50%", width: `${premPct - 50}%`, background: `${premColor}22`, borderRadius: "0 5px 5px 0" }} />
+              <div className="vol-premium-fill" style={{ left: "50%", width: `${premPct - 50}%`, background: `${soft(premColor, 13)}`, borderRadius: "0 5px 5px 0" }} />
             ) : (
-              <div className="vol-premium-fill" style={{ left: `${premPct}%`, width: `${50 - premPct}%`, background: `${premColor}22`, borderRadius: "5px 0 0 5px" }} />
+              <div className="vol-premium-fill" style={{ left: `${premPct}%`, width: `${50 - premPct}%`, background: `${soft(premColor, 13)}`, borderRadius: "5px 0 0 5px" }} />
             )}
             <span className="vol-premium-marker" style={{ left: `${premPct}%` }} />
           </div>
@@ -5128,7 +5132,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
               )}
               <div style={{ display: "flex", alignItems: "flex-start", gap: 14, flexWrap: "wrap" }}>
                 <div style={{ flex: 1, minWidth: 230 }}>
-                  <div className="th-bias" style={{ color: biasColor, textShadow: `0 0 28px ${biasColor}44` }}>{(t.bias || "").toUpperCase()}</div>
+                  <div className="th-bias" style={{ color: biasColor, textShadow: `0 0 28px ${soft(biasColor, 27)}` }}>{(t.bias || "").toUpperCase()}</div>
                   <div className="th-head">"{t.headline}"</div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 9, alignItems: "flex-end" }}>
@@ -5140,7 +5144,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
                   <span className="chip">{(t.instrument || instrument)} FOCUS</span>
                   <span
                     className="chip"
-                    style={{ color: biasColor, borderColor: biasColor + "66" }}
+                    style={{ color: biasColor, borderColor: soft(biasColor, 40) }}
                     title="Score — the signed weighted total across the five pillars (sign = direction, magnitude = strength, roughly -100…+100). Separate from Conviction (0–10), which measures how much the pillars agree."
                   >SCORE {fmtSigned(t.score, 0)}</span>
                   <ConvictionPips n={t.conviction || 0} bias={t.bias} />
@@ -5178,7 +5182,7 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
                   </div>
                   <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
                     {t._deskStructures.map((s, i) => (
-                      <span className="chip" key={i} style={{ textTransform: "none", letterSpacing: 0, fontSize: 10.5, borderColor: C.brass + "66", color: C.brass }}>{s}</span>
+                      <span className="chip" key={i} style={{ textTransform: "none", letterSpacing: 0, fontSize: 10.5, borderColor: soft(C.brass, 40), color: C.brass }}>{s}</span>
                     ))}
                   </div>
                 </div>
@@ -5377,7 +5381,7 @@ const JOURNAL_TYPE_META = {
   premarket: { Icon: Sun, color: "#E0A93C" },        // morning / pre-market — amber
   wrap: { Icon: Moon, color: "#8B7CF6" },            // end-of-day wrap — violet
   predmarkets: { Icon: TrendingUp, color: "#2DD4BF" }, // prediction markets — teal
-  thesis: { Icon: Sparkles, color: "#3B82F6" },      // daily thesis — blue
+  thesis: { Icon: Sparkles, color: "var(--brass)" },      // daily thesis — blue
 };
 const journalTypeMeta = (type) =>
   JOURNAL_TYPE_META[String(type || "wrap").toLowerCase()] || { Icon: Mail, color: "var(--muted)" };
@@ -5580,12 +5584,12 @@ const CloudNewsletterList = ({ inSplit = false, auth = null, closeToken = 0, rel
                 const m = journalTypeMeta(item.type);
                 const Ic = m.Icon;
                 return (
-                  <span className="chip" style={{ flex: "none", fontSize: 10, color: m.color, borderColor: m.color + "66", background: m.color + "14", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span className="chip" style={{ flex: "none", fontSize: 10, color: m.color, borderColor: soft(m.color, 40), background: soft(m.color, 8), display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <Ic size={11} /> {item.type || "wrap"}
                   </span>
                 );
               })()}
-              {item.bias && <span className="chip" style={{ color: biasColor(item.bias), borderColor: biasColor(item.bias) + "66", flex: "none", fontSize: 10 }}>{item.bias}</span>}
+              {item.bias && <span className="chip" style={{ color: biasColor(item.bias), borderColor: soft(biasColor(item.bias), 40), flex: "none", fontSize: 10 }}>{item.bias}</span>}
               <span className="chip" style={{ flex: "none", fontSize: 10 }}>{item.instrument || "SPX"}</span>
               <span className="hist-title" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, color: "var(--text)" }}>
                 {item.title || "Untitled"}
@@ -5623,8 +5627,8 @@ const CloudNewsletterList = ({ inSplit = false, auth = null, closeToken = 0, rel
 // Library scoreboard — rolls graded thesis calls and logged trades into hit rates and P/L, so the
 // library answers "are my calls any good?" instead of just storing them.
 const OUTCOME_META = {
-  hit: { label: "HIT", color: "#22C55E" },
-  miss: { label: "MISS", color: "#EF4444" },
+  hit: { label: "HIT", color: C.bull },
+  miss: { label: "MISS", color: C.bear },
   flat: { label: "FLAT", color: "#64748B" },
 };
 /* ---------------- Desk-lead scoreboard ---------------- */
@@ -5755,7 +5759,7 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
                 <div key={e._id} className="hist-row" style={{ alignItems: "center" }}>
                   <span className="mono sb-dim" style={{ flex: "none", fontSize: 10.5, minWidth: 118, whiteSpace: "nowrap" }}>{archiveStamp(e)}</span>
                   <span className="chip" style={{ flex: "none", fontSize: 10 }}>{e.instrument || "SPX"}</span>
-                  <span className="chip" style={{ flex: "none", fontSize: 10, color: aligned ? C.bull : C.brass, borderColor: (aligned ? C.bull : C.brass) + "66" }} title={aligned ? "Trade direction matched the thesis bias" : "Trade direction differed from the thesis bias"}>
+                  <span className="chip" style={{ flex: "none", fontSize: 10, color: aligned ? C.bull : C.brass, borderColor: soft((aligned ? C.bull : C.brass), 40) }} title={aligned ? "Trade direction matched the thesis bias" : "Trade direction differed from the thesis bias"}>
                     {tr.side} {aligned ? "· aligned" : "· counter"}
                   </span>
                   {e._outcome?.result && (
@@ -5886,9 +5890,9 @@ const ArchiveTab = ({
               <span className="tsb-rate-k">hit rate</span>
             </div>
             <div className="tsb-rec">
-              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.hit.color, borderColor: OUTCOME_META.hit.color + "66" }}>{gradedStats.hit} HIT</span>
-              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.miss.color, borderColor: OUTCOME_META.miss.color + "66" }}>{gradedStats.miss} MISS</span>
-              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.flat.color, borderColor: OUTCOME_META.flat.color + "66" }}>{gradedStats.flat} FLAT</span>
+              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.hit.color, borderColor: soft(OUTCOME_META.hit.color, 40) }}>{gradedStats.hit} HIT</span>
+              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.miss.color, borderColor: soft(OUTCOME_META.miss.color, 40) }}>{gradedStats.miss} MISS</span>
+              <span className="chip" style={{ fontSize: 10.5, color: OUTCOME_META.flat.color, borderColor: soft(OUTCOME_META.flat.color, 40) }}>{gradedStats.flat} FLAT</span>
               <span style={{ fontSize: 10.5, color: C.muted, marginLeft: 2 }}>· graded at close</span>
             </div>
           </div>
@@ -5904,15 +5908,15 @@ const ArchiveTab = ({
                   <span className="mono hist-date" style={{ fontSize: 10.5, color: C.muted, minWidth: 148, flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{archiveStamp(entry)}</span>
                   <span className="chip" style={{ flex: "none", fontSize: 10, color: C.muted, borderColor: "var(--border)" }}>Thesis</span>
                   <LeadMark id={t?._persona} size={18} />
-                  {entry._sample && <span className="chip" title="Illustrative example — sign in to build and save your own" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }}>Sample</span>}
-                  <span className="chip" style={{ color: biasColor, borderColor: biasColor + "66", flex: "none", fontSize: 10 }}>{t?.bias || "—"}</span>
+                  {entry._sample && <span className="chip" title="Illustrative example — sign in to build and save your own" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: soft(C.brass, 40) }}>Sample</span>}
+                  <span className="chip" style={{ color: biasColor, borderColor: soft(biasColor, 40), flex: "none", fontSize: 10 }}>{t?.bias || "—"}</span>
                   {entry._outcome && OUTCOME_META[entry._outcome.result] && (
-                    <span className="chip" title={`Graded ${fmtSigned(entry._outcome.changePct, 2, "%")} vs the call`} style={{ color: OUTCOME_META[entry._outcome.result].color, borderColor: OUTCOME_META[entry._outcome.result].color + "66", flex: "none", fontSize: 10 }}>
+                    <span className="chip" title={`Graded ${fmtSigned(entry._outcome.changePct, 2, "%")} vs the call`} style={{ color: OUTCOME_META[entry._outcome.result].color, borderColor: soft(OUTCOME_META[entry._outcome.result].color, 40), flex: "none", fontSize: 10 }}>
                       {OUTCOME_META[entry._outcome.result].label}
                     </span>
                   )}
                   {entry._trade && Number.isFinite(entry._trade.pnl) && (
-                    <span className="mono chip" style={{ flex: "none", fontSize: 10, color: entry._trade.pnl >= 0 ? C.bull : C.bear, borderColor: (entry._trade.pnl >= 0 ? C.bull : C.bear) + "66" }}>
+                    <span className="mono chip" style={{ flex: "none", fontSize: 10, color: entry._trade.pnl >= 0 ? C.bull : C.bear, borderColor: soft((entry._trade.pnl >= 0 ? C.bull : C.bear), 40) }}>
                       {entry._trade.pnl >= 0 ? "+" : "−"}${fmtNum(Math.abs(entry._trade.pnl), 0)}
                     </span>
                   )}
@@ -6153,10 +6157,10 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
                   <p style={{ fontSize: 12, lineHeight: 1.62, color: "var(--text)", margin: "9px 0 10px" }}>{TEAM_BIOS[id]?.bio || ""}</p>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {leans.map((k) => (
-                      <span key={k} className="chip" style={{ fontSize: 10, color: C.bull, borderColor: C.bull + "55", textTransform: "none", letterSpacing: 0 }} title={`${p.name} weighs ${PILLAR_LABEL[k]} more heavily than your slider alone`}>▲ {PILLAR_LABEL[k]}</span>
+                      <span key={k} className="chip" style={{ fontSize: 10, color: C.bull, borderColor: soft(C.bull, 33), textTransform: "none", letterSpacing: 0 }} title={`${p.name} weighs ${PILLAR_LABEL[k]} more heavily than your slider alone`}>▲ {PILLAR_LABEL[k]}</span>
                     ))}
                     {fades.map((k) => (
-                      <span key={k} className="chip" style={{ fontSize: 10, color: C.bear, borderColor: C.bear + "55", textTransform: "none", letterSpacing: 0 }} title={`${p.name} discounts ${PILLAR_LABEL[k]} relative to your slider`}>▼ {PILLAR_LABEL[k]}</span>
+                      <span key={k} className="chip" style={{ fontSize: 10, color: C.bear, borderColor: soft(C.bear, 33), textTransform: "none", letterSpacing: 0 }} title={`${p.name} discounts ${PILLAR_LABEL[k]} relative to your slider`}>▼ {PILLAR_LABEL[k]}</span>
                     ))}
                     {!leans.length && !fades.length && <span className="chip" style={{ fontSize: 10, textTransform: "none", letterSpacing: 0 }}>Balanced across pillars</span>}
                   </div>
@@ -6338,8 +6342,8 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
   );
 };
 
-// Phones: everything that isn't "refresh" folds into one menu, so the header stays a single row.
-const HeaderMenu = ({ items, badge, hot }) => {
+// Alerts, search, notes, theme and settings live in one menu at the far right, on phones and desktop alike.
+const HeaderMenu = ({ items, last, badge, hot, theme, onTheme }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -6350,6 +6354,7 @@ const HeaderMenu = ({ items, badge, hot }) => {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", off); document.removeEventListener("keydown", esc); };
   }, [open]);
+  const row = (it) => <button type="button" key={it.label} onClick={() => { setOpen(false); it.run(); }}><it.icon size={16} /> {it.label}{it.note ? <em>{it.note}</em> : null}</button>;
   return (
     <span className="hdr-more" ref={ref}>
       <button type="button" className="btn btn-ghost" aria-expanded={open} aria-label="More: alerts, search, notes, theme, settings" onClick={() => setOpen((o) => !o)}>
@@ -6358,9 +6363,11 @@ const HeaderMenu = ({ items, badge, hot }) => {
       </button>
       {open && (
         <span className="hdr-menu">
-          {items.map((it) => (
-            <button type="button" key={it.label} onClick={() => { setOpen(false); it.run(); }}><it.icon size={16} /> {it.label}{it.note ? <em>{it.note}</em> : null}</button>
-          ))}
+          {items.map(row)}
+          <span className="hdr-theme" role="group" aria-label="Theme">
+            {THEMES.map((t) => <button type="button" key={t.id} aria-pressed={theme === t.id} onClick={() => onTheme(t.id)}>{t.label}</button>)}
+          </span>
+          {row(last)}
         </span>
       )}
     </span>
@@ -6417,7 +6424,7 @@ const AlertsDrawer = ({ open, onClose, alerts, onRemove, onArm, tickers }) => {
       </span>
       <span className="alert-label">{a.label !== "manual" && a.label}</span>
       {a.triggered
-        ? <span className="chip" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: C.brass + "66" }} title={`Crossed at ${fmtNum(a.triggeredPx, 2)}`}>HIT</span>
+        ? <span className="chip" style={{ flex: "none", fontSize: 10, color: C.brass, borderColor: soft(C.brass, 40) }} title={`Crossed at ${fmtNum(a.triggeredPx, 2)}`}>HIT</span>
         : liveFor(a.symbol) == null
           ? <span className="chip" style={{ flex: "none", fontSize: 10, color: C.muted }} title="This symbol has no live quote on the board — the alert checks whenever a sync prices it">no feed</span>
           : <span className="mono" style={{ flex: "none", fontSize: 10.5, color: C.muted }}>{fmtNum(liveFor(a.symbol), 2)}</span>}
@@ -7134,21 +7141,22 @@ export default function Overwatch() {
   // Theme defaults to dark, except a first-ever visit on a touch device — phone OR tablet/iPad (no
   // saved preference yet) — defaults to light for better readability outdoors / on the go. Touch is
   // detected by maxTouchPoints / pointer:coarse so it catches iPads at any orientation (they can be
-  // 768–1366px wide), with a width fallback for small screens. Once anyone toggles the theme button,
+  // 768–1366px wide), with a width fallback for small screens. Once anyone picks a theme,
   // that explicit choice is saved and always wins here, on any device, from then on.
-  const [lightMode, setLightMode] = useState(() => {
+  const [theme, setTheme] = useState(() => {
     try {
-      const saved = localStorage.getItem("overwatch:light");
-      if (saved !== null) return saved === "1";
-      if (typeof window === "undefined") return false;
+      const saved = savedTheme(localStorage);
+      if (saved) return saved;
+      if (typeof window === "undefined") return "dark";
       const touch = (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0)
         || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
-      return touch || window.innerWidth <= 1024;
-    } catch { return false; }
+      return touch || window.innerWidth <= 1024 ? "light" : "dark";
+    } catch { return "dark"; }
   });
+  const lightMode = theme === "light"; // TradingView's widgets only know light and dark
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
 
-  useEffect(() => { try { localStorage.setItem("overwatch:light", lightMode ? "1" : "0"); } catch {} }, [lightMode]);
+  useEffect(() => { try { saveTheme(localStorage, theme); } catch {} }, [theme]);
 
   useEffect(() => {
     const f = () => setWinW(window.innerWidth);
@@ -7210,8 +7218,8 @@ export default function Overwatch() {
   authStateRef.current = { signedIn: auth.signedIn, userId: auth.userId };
 
   // Apply a persisted layout block (active tab, split pane, theme). Used only for the LOCAL settings
-  // blob on first load — tab/splitTab/lightMode already restore instantly from their own local-storage
-  // keys (TAB_KEY, "overwatch:split", "overwatch:light") read synchronously in useState above, so this
+  // blob on first load — tab/splitTab/theme already restore instantly from their own local-storage
+  // keys (TAB_KEY, "overwatch:split", "overwatch:theme") read synchronously in useState above, so this
   // just keeps them in sync with the rest of that same local snapshot.
   const applyLayout = useCallback((layout) => {
     if (!layout || typeof layout !== "object") return;
@@ -7219,11 +7227,11 @@ export default function Overwatch() {
     if (layout.splitTab === null || layout.splitTab === undefined) { /* leave as-is if omitted */ }
     if (typeof layout.splitTab === "string" && LAYOUT_TAB_IDS.includes(layout.splitTab)) setSplitTab(layout.splitTab);
     if (layout.splitTab === null) setSplitTab(null);
-    if (typeof layout.lightMode === "boolean") setLightMode(layout.lightMode);
+    if (layoutTheme(layout)) setTheme(layoutTheme(layout));
   }, []);
 
   // Apply a settings blob (from the cloud) through the state setters. Deliberately does NOT touch
-  // layout (tab/splitTab/lightMode): those are per-device UI state that already restores instantly
+  // layout (tab/splitTab/theme): those are per-device UI state that already restores instantly
   // from local storage on every load. The cloud round trip is debounced and only starts saving after
   // its own hydrate completes, so on a refresh soon after a local-only change (e.g. just turning split
   // view on) the account's copy is still stale — applying it here was overwriting the correct, fresher
@@ -7319,8 +7327,8 @@ export default function Overwatch() {
     if (CLERK_ENABLED && !auth.signedIn && !localSettingsHydrated.current) return;
     if (CLERK_ENABLED && auth.signedIn && auth.userId && cloudHydrated.current !== auth.userId) return;
     const key = CLERK_ENABLED && auth.signedIn && auth.userId ? accountSettingsKey(auth.userId) : SETTINGS_KEY;
-    saveStored(key, { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, lightMode } });
-  }, [storageReady, auth.ready, auth.signedIn, auth.userId, watchlist, instrument, weights, lean, risk, deskTools, tab, splitTab, lightMode]);
+    saveStored(key, { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, theme } });
+  }, [storageReady, auth.ready, auth.signedIn, auth.userId, watchlist, instrument, weights, lean, risk, deskTools, tab, splitTab, theme]);
 
   /* Hydrate the authenticated account. A confirmed not-found may seed from that user's scoped browser
      cache; transport/auth/storage failures never do, so a temporary 5xx cannot overwrite cloud data. */
@@ -7366,7 +7374,7 @@ export default function Overwatch() {
       else if (settingsResult.status === "not-found") {
         const seed = cachedSettings && typeof cachedSettings === "object"
           ? cachedSettings
-          : { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, lightMode } };
+          : { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, theme } };
         const saved = await saveUserSettings(auth.getToken, seed, settingsResult.revision ?? null);
         cloudRevisions.current.settings = saved.revision;
       }
@@ -7398,7 +7406,7 @@ export default function Overwatch() {
     if (!storageReady || !auth.signedIn || !auth.userId || cloudHydrated.current !== auth.userId) return;
     if (cloudSaveTimer.current) clearTimeout(cloudSaveTimer.current);
     cloudSaveTimer.current = setTimeout(() => {
-      const snapshot = { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, lightMode } };
+      const snapshot = { watchlist, instrument, weights, lean, risk, deskTools, layout: { tab, splitTab, theme } };
       enqueueCloudWrite("settings", {
         userId: auth.userId,
         save: (revision) => saveUserSettings(auth.getToken, snapshot, revision),
@@ -7409,7 +7417,7 @@ export default function Overwatch() {
       });
     }, 1200);
     return () => { if (cloudSaveTimer.current) clearTimeout(cloudSaveTimer.current); };
-  }, [storageReady, auth.signedIn, auth.userId, watchlist, instrument, weights, lean, risk, deskTools, tab, splitTab, lightMode]);
+  }, [storageReady, auth.signedIn, auth.userId, watchlist, instrument, weights, lean, risk, deskTools, tab, splitTab, theme]);
 
   useEffect(() => {
     if (!storageReady) return;
@@ -8171,7 +8179,7 @@ export default function Overwatch() {
           lean: "auto",
           risk: "balanced",
           deskTools: DEFAULT_DESK_TOOLS,
-          layout: { tab: "today", splitTab: null, lightMode: false },
+          layout: { tab: "today", splitTab: null, theme: "dark" },
         }, cloudRevisions.current.settings);
         cloudRevisions.current.settings = saved.revision;
       } catch (error) {
@@ -8278,7 +8286,7 @@ export default function Overwatch() {
         setBuildTick((n) => n + 1);
         break;
       case "theme":
-        setLightMode(a.mode === "light");
+        if (isTheme(a.mode)) setTheme(a.mode);
         break;
       default:
         break;
@@ -8414,7 +8422,7 @@ export default function Overwatch() {
   );
 
   return (
-    <div className={`bd-root${lightMode ? " light" : ""}`}>
+    <div className={`bd-root${themeClass(theme)}`}>
       {ptr.pull > 0 && (
         <div className={`ptr${ptr.pull >= PULL_TRIGGER ? " ready" : ""}`} role="status" style={{ transform: `translate(-50%, ${ptr.pull}px)` }}>
           <RefreshCw size={16} className={ptr.going ? "spin" : ""} style={ptr.going ? undefined : { transform: `rotate(${ptr.pull * 3}deg)` }} />
@@ -8465,37 +8473,16 @@ export default function Overwatch() {
           )}
           {/* Phones get the raised mic in the bottom nav instead. */}
           {winW > 760 && <HeaderTalkButton />}
-          {winW <= 760 ? (
-            <HeaderMenu
-              badge={hitCount || armedCount} hot={hitCount > 0}
-              items={[
-                { label: "Price alerts", icon: Bell, note: hitCount ? `${hitCount} hit` : armedCount || "", run: () => setAlertsOpen(true) },
-                { label: "Search the desk", icon: Search, run: () => setPaletteOpen(true) },
-                { label: "Desk notes", icon: NotebookPen, note: pinnedNoteLines.size || "", run: () => setNotesOpen(true) },
-                { label: lightMode ? "Dark mode" : "Light mode", icon: lightMode ? Moon : Sun, run: () => setLightMode((m) => !m) },
-                { label: "Settings", icon: Settings, run: () => setSettingsOpen(true) },
-              ]}
-            />
-          ) : (<>
-          <button className="btn btn-ghost" onClick={() => setAlertsOpen(true)} title="Price alerts — arm levels and get paged when price crosses" aria-label="Price alerts" style={{ position: "relative" }}>
-            <Bell size={16} />
-            {(armedCount > 0 || hitCount > 0) && (
-              <span className="hdr-badge" style={hitCount ? { background: C.bear } : undefined}>{hitCount || armedCount}</span>
-            )}
-          </button>
-          <button className="btn btn-ghost" onClick={() => setPaletteOpen(true)} title="Search the desk — instruments, theses, headlines (Ctrl/Cmd+K)" aria-label="Search the desk">
-            <Search size={16} />
-          </button>
-          <button className="btn btn-ghost" onClick={() => setNotesOpen(true)} title="Desk notes — pinned headlines and notes feed the next thesis" aria-label="Desk notes" style={{ position: "relative" }}>
-            <NotebookPen size={16} />
-            {pinnedNoteLines.size > 0 && <span className="hdr-badge">{pinnedNoteLines.size}</span>}
-          </button>
-          <button className="btn btn-ghost" onClick={() => setLightMode((m) => !m)} title={lightMode ? "Switch to dark mode" : "Switch to light mode"}>
-            {lightMode ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
-          <button className="btn btn-ghost" onClick={() => setSettingsOpen(true)} title="Desk settings"><Settings size={16} /></button>
-          </>)}
           {winW > 760 && CLERK_ENABLED && <AuthControl />}
+          <HeaderMenu
+            badge={hitCount || armedCount} hot={hitCount > 0} theme={theme} onTheme={setTheme}
+            items={[
+              { label: "Price alerts", icon: Bell, note: hitCount ? `${hitCount} hit` : armedCount || "", run: () => setAlertsOpen(true) },
+              { label: "Search the desk", icon: Search, run: () => setPaletteOpen(true) },
+              { label: "Desk notes", icon: NotebookPen, note: pinnedNoteLines.size || "", run: () => setNotesOpen(true) },
+            ]}
+            last={{ label: "Settings", icon: Settings, run: () => setSettingsOpen(true) }}
+          />
         </div>
       </header>
 
@@ -8528,7 +8515,7 @@ export default function Overwatch() {
           tree grows later, including .bd-root's own overflow-x clip. Guarded by
           tests/layout-safety.test.js. */}
       {typeof document !== "undefined" && createPortal(
-        <div className={`bd-bottom-nav${lightMode ? " light" : ""}`} aria-label="Mobile desk navigation">
+        <div className={`bd-bottom-nav${themeClass(theme)}`} aria-label="Mobile desk navigation">
           {/* Today · Pulse · News · [mic] · Cal · Lab · Library — the mic sits dead centre, raised, in
               reach of a thumb. */}
           <div className="bd-bottom-nav-inner">
@@ -8600,9 +8587,9 @@ export default function Overwatch() {
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
       <PromoModal open={promoOpen} onClose={closePromo} />
-      <LevelSheet target={levelTarget} onClose={closeLevel} lightMode={lightMode} price={(market.data?.tickers || []).find((x) => x.symbol === levelTarget?.symbol)?.price} onArm={armAlert} onPin={pinLevel} />
-      <BriefingPlayer open={Boolean(briefing)} briefing={briefing} onClose={closeBriefing} getToken={auth.getToken} lightMode={lightMode} />
-      <DeskTalk auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} onAction={onTalkAction} lightMode={lightMode} />
+      <LevelSheet target={levelTarget} onClose={closeLevel} theme={theme} price={(market.data?.tickers || []).find((x) => x.symbol === levelTarget?.symbol)?.price} onArm={armAlert} onPin={pinLevel} />
+      <BriefingPlayer open={Boolean(briefing)} briefing={briefing} onClose={closeBriefing} getToken={auth.getToken} theme={theme} />
+      <DeskTalk auth={auth} getSnapshot={deskSnapshot} terms={talkTerms} onAction={onTalkAction} theme={theme} />
       <SettingsDrawer
         open={settingsOpen} onClose={() => setSettingsOpen(false)}
         onWatchPromo={() => { setSettingsOpen(false); setPromoOpen(true); }}

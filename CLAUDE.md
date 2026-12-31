@@ -95,8 +95,18 @@ if Deepgram refuses it, the app uses the browser's own recognition.
 Today is the landing tab on the first open of each day (ET); a refresh keeps the tab you were on.
 `currentCall` picks the newest real thesis and says whether it was made today: an older one is always
 labelled "last call" and never tinted, and samples never count. Price levels open one sheet (alert,
-pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. Blue means "you can
+pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. The accent colour (blue; orange in graphite) means "you can
 press this": show state and direction with other colours.
+
+### Themes and the header menu
+
+Three themes: dark, light and graphite (`src/theme.js`; the id is also the CSS class). Colours are tokens in `src/styles.css`:
+use `var(--brass)`, `var(--acc2)`, `rgba(var(--bull-rgb),.4)` and so on, never a literal blue, green or red, and `soft(C.bull, 40)`
+for see-through inline colours. The nav, talk layer and sheets are portaled, so each takes `themeClass(theme)` itself. In graphite
+the accent is orange, so "you can press this" is orange there. TradingView widgets only do light or dark; graphite uses dark.
+
+Alerts, search, notes, theme and settings live in `HeaderMenu`, the three-dot button at the far right on phones and desktop, after
+the account logo. Its badge shows armed or hit alerts.
 
 ### Nav badges mean "new since you last looked"
 

@@ -50,7 +50,7 @@ export default class ErrorBoundary extends React.Component {
     // crashing the render. Wiping the local cache (and reloading) lets the app re-hydrate from defaults
     // or a fresh cloud pull. It does NOT delete the user's cloud archive — only this device's cache.
     try {
-      const keep = /^(overwatch:light|__clerk|clerk-)/; // preserve theme + Clerk session keys
+      const keep = /^(overwatch:(light|theme)|__clerk|clerk-)/; // preserve theme + Clerk session keys
       const doomed = [];
       for (let i = 0; i < window.localStorage.length; i++) {
         const k = window.localStorage.key(i);

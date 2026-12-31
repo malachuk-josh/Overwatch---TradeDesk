@@ -16,6 +16,7 @@ import { PERSONAS } from "./personas.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
 import { talkStore, useTalkState } from "./voice/talkStore.js";
 import { buildBriefing, countdown, etClock, nextTimedEvent, todayLevels, trackRecord } from "./homeLogic.js";
+import { themeClass } from "./theme.js";
 
 const num = (v, d = 2) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const signed = (v, d = 2, s = "") => `${Number(v) >= 0 ? "+" : "−"}${num(Math.abs(Number(v)), d)}${s}`;
@@ -71,7 +72,7 @@ export const LevelProvider = LevelContext.Provider;
 /** Returns open({ symbol, level, label }), or null where levels aren't tappable. */
 export const useLevelSheet = () => useContext(LevelContext);
 
-export const LevelSheet = ({ target, onClose, price, onArm, onPin, lightMode }) => {
+export const LevelSheet = ({ target, onClose, price, onArm, onPin, theme }) => {
   const firstRef = useRef(null);
   useEffect(() => {
     if (!target) return undefined;
@@ -88,7 +89,7 @@ export const LevelSheet = ({ target, onClose, price, onArm, onPin, lightMode }) 
   const lv = num(level);
   const act = (fn) => () => { onClose(); fn(); };
   return createPortal(
-    <div className={`sheet-wrap${lightMode ? " light" : ""}`} onClick={onClose}>
+    <div className={`sheet-wrap${themeClass(theme)}`} onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={`${symbol} ${label} ${lv}`} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <h2>{symbol} {label.toLowerCase()} · {lv}</h2>
@@ -121,7 +122,7 @@ export function primeBriefing(getToken) {
   return voice.s;
 }
 
-export const BriefingPlayer = ({ open, onClose, briefing, getToken, lightMode }) => {
+export const BriefingPlayer = ({ open, onClose, briefing, getToken, theme }) => {
   const talk = useTalkState();
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -195,7 +196,7 @@ export const BriefingPlayer = ({ open, onClose, briefing, getToken, lightMode })
   if (!open || !script || typeof document === "undefined") return null;
   const { sections } = script;
   return createPortal(
-    <div className={`sheet-wrap${lightMode ? " light" : ""}`} onClick={onClose}>
+    <div className={`sheet-wrap${themeClass(theme)}`} onClick={onClose}>
       <div className="sheet brief-sheet" role="dialog" aria-modal="true" aria-label="Jack's briefing" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <LeadMark id="jack" size={40} />

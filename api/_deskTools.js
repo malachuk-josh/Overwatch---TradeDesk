@@ -82,8 +82,8 @@ export const DESK_TOOLS = Object.freeze([
   },
   {
     name: "set_theme",
-    description: "Switch the app between light and dark mode.",
-    input_schema: { type: "object", properties: { mode: { type: "string", enum: ["light", "dark"] } }, required: ["mode"] },
+    description: "Switch the app between its themes: light, dark or graphite.",
+    input_schema: { type: "object", properties: { mode: { type: "string", enum: ["light", "dark", "graphite"] } }, required: ["mode"] },
   },
 ]);
 
@@ -161,9 +161,9 @@ export function runDeskTool(name, input, { context, lead, handoff }) {
       return done({ action: "handoff", lead: to, question: str(args.question, 300) }, "Handed over. Say nothing more.");
     }
     case "set_theme": {
-      const mode = args.mode === "light" ? "light" : args.mode === "dark" ? "dark" : "";
-      if (!mode) return fail("Mode must be light or dark.");
-      return done({ action: "theme", mode }, `Switched to ${mode} mode.`);
+      const mode = ["light", "dark", "graphite"].includes(args.mode) ? args.mode : "";
+      if (!mode) return fail("Mode must be light, dark or graphite.");
+      return done({ action: "theme", mode }, `Switched to the ${mode} theme.`);
     }
     default:
       return fail(`Unknown tool ${name}.`);

@@ -26,7 +26,8 @@ const pickLayout = (layout) => {
   return {
     tab: TAB_IDS.includes(layout.tab) ? layout.tab : null,
     splitTab: TAB_IDS.includes(layout.splitTab) ? layout.splitTab : null,
-    lightMode: typeof layout.lightMode === "boolean" ? layout.lightMode : null,
+    lightMode: typeof layout.lightMode === "boolean" ? layout.lightMode : null, // saved before there were three themes
+    theme: ["dark", "light", "graphite"].includes(layout.theme) ? layout.theme : null,
   };
 };
 const pickInput = (value, fallback = "") => {
