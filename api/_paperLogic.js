@@ -31,7 +31,6 @@ export const RULES = Object.freeze({
   remembered: 20,         // how many of its own past trades a lead sees in full
   notebookLength: 1200,   // characters in one day's notebook entry
   notebookDays: 5,        // entries a lead keeps; a new day's pushes out the oldest
-  enoughTrades: 50,       // fewer closed trades than this is too early to judge
   swing: Object.freeze({
     daysOut: [28, 45],    // calendar days to expiry, so time decay stays slow while it's held
     holdDays: 14,         // calendar days; sold at the first check after that

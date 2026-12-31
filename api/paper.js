@@ -493,7 +493,7 @@ async function status(req, uid) {
     owner,
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
-    rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct, enoughTrades: RULES.enoughTrades },
+    rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
     ...standings(state, prices),
     profitDays: profitDays(state),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),

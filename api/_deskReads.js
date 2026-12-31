@@ -124,7 +124,6 @@ export async function paperSection({ section: what, bot, day, status }, { state,
         closedToday: trades.filter((t) => t.status === "closed" && closeDay(t) === today).map((t) => tradeView(t, prices)),
         decisionsToday: decisions(today),
         closedProfitByDay: Object.fromEntries(days.map(([d, bots]) => [d, Object.fromEntries(Object.entries(bots).filter(([id]) => mine(id)).map(([id, list]) => [BOTS[id].name, cents(list.reduce((a, b) => a + b, 0))]))])),
-        caution: `Fewer than ${RULES.enoughTrades} closed trades is too few to judge a bot.`,
       };
     }
     case "trades": {
