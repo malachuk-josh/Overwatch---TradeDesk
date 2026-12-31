@@ -38,6 +38,7 @@ signed-in Clerk session and are rate-limited.
 | `chat` | POST | One turn with a desk lead, streamed as NDJSON |
 | `tts` | POST | One sentence in the lead's ElevenLabs voice (MP3) |
 | `stt-token` | GET | 60-second Deepgram token + vocabulary boosts |
+| `mic` | GET | Six seconds into Deepgram listening, the browser reports how far it got (logged; never words) |
 | `filler` | GET | A short "Mm." in the lead's voice, cached in Redis |
 
 The conversation lives above the pages, as in Barnabas: `DeskTalk` is mounted once (portaled to

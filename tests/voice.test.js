@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe("voice desk boundaries", () => {
   it("requires a signed-in trader for every op, before any paid call", async () => {
-    for (const [op, method] of [["status", "GET"], ["chat", "POST"], ["tts", "POST"], ["stt-token", "GET"], ["filler", "GET"]]) {
+    for (const [op, method] of [["status", "GET"], ["chat", "POST"], ["tts", "POST"], ["stt-token", "GET"], ["filler", "GET"], ["mic", "GET"]]) {
       const r = res();
       await handler(req({ op, method, auth: null, body: { text: "hi" } }), r);
       expect(r.statusCode, op).toBe(401);
@@ -287,6 +287,17 @@ describe("desk voices", () => {
     expect(body.keyterms).toEqual(expect.arrayContaining(["VIX", "Livermore", "NVDA"]));
     expect(body.keyterms).not.toContain("<script>");
     expect(r.body).not.toContain("dg-secret");
+  });
+});
+
+describe("microphone report", () => {
+  it("logs the step and the browser, and nothing it wasn't meant to", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const r = res();
+    await handler(req({ op: "mic", query: { r: "open.48000.900.3\n<b>HI</b>" } }), r);
+    expect(r.statusCode).toBe(200);
+    expect(log.mock.calls.flat().join("|")).toMatch(/\[voice\] mic open\.48000\.900\.3bb other$/);
+    log.mockRestore();
   });
 });
 

@@ -629,6 +629,15 @@ async function sttToken(req, res, uid) {
   return json(res, 200, { token, keyterms: [...new Set([...KEYTERMS, ...extra])].slice(0, 50) }); // Deepgram: 20 to 50 terms, 500 tokens at most
 }
 
+/** How listening went in the browser: step reached, sample rate, loudest sample, answers from Deepgram. */
+async function micReport(req, res, uid) {
+  if (await limited(req, res, uid, "mic", 60)) return;
+  const r = String(opOf(req).get("r") || "").replace(/[^a-z0-9.]/g, "").slice(0, 60);
+  const browser = String(req.headers["user-agent"] || "").match(/(Edg|OPR|Firefox|CriOS|Chrome|Safari)\/\d+/)?.[0] || "other";
+  console.log(`[voice] mic ${r} ${browser}`);
+  return json(res, 200, { ok: true });
+}
+
 async function filler(req, res, uid) {
   if (!elevenKey()) return json(res, 503, { error: "Desk voices aren't set up." });
   if (await limited(req, res, uid, "filler", 60)) return;
@@ -673,6 +682,7 @@ const ROUTES = {
   tts: { method: "POST", run: tts },
   "stt-token": { method: "GET", run: sttToken },
   filler: { method: "GET", run: filler },
+  mic: { method: "GET", run: micReport },
 };
 
 export default async function handler(req, res) {
