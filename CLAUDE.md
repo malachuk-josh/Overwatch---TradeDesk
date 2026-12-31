@@ -103,6 +103,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - `api/_paperLogic.js` holds every rule: sizing, limits, refusals, scoring. The model only proposes a
   direction, stop and target. Changing a rule, a lead's prompt or the model changes the experiment, so
   start the record over from the Bots tab afterwards.
+- Before deciding, each lead is shown its own past trades and refusals (`ownRecord`), never another bot's
+  results or the standings. The scalper and the coin flip don't learn.
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never
   repeated. Trades are flat 40 minutes before the close.
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
