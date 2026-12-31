@@ -100,7 +100,7 @@ const VIEW_LABEL = {
 /** A short line for what a lead just did in the app, shown under their reply. */
 export function actionLabel(a) {
   switch (a.action) {
-    case "view": return `Opened ${VIEW_LABEL[a.view] || a.view}`;
+    case "view": return `Opened ${VIEW_LABEL[a.view] || a.view}${a.side === "full" ? " full screen" : a.side ? ` on the ${a.side}` : ""}`;
     case "instrument": return `Lab focus: ${a.symbol}`;
     case "thesis": return "Opened a saved thesis";
     case "alert": return `Alert armed: ${a.symbol} ${a.level}`;
