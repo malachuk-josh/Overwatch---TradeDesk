@@ -94,7 +94,7 @@ Keep new setup controls inside the builder and summarise them in the bar.
 
 ### Bots: the paper trading contest (`/api/paper`)
 
-The five desk leads, the VIX Range scalper and a coin flip each trade $25,000 of fake money at Alpaca,
+The five desk leads, the VIX Range scalper and a coin flip each trade $100,000 of fake money at Alpaca,
 shown in the Lab's Bots tab (`src/bots.jsx`). Vercel Schedules calls `GET /api/paper` every 15 minutes
 in market hours (`schedules` in `vercel.json`, with `CRON_SECRET`; runs can start 15 minutes late on
 Hobby). A run settles open trades, closes what's out of time, then takes new ones.
@@ -105,6 +105,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   start the record over from the Bots tab afterwards.
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never
   repeated. Trades are flat 40 minutes before the close.
+- With $100,000 a bot, each paper account needs room for all seven at once ($700,000 of buying power).
+  The Bots tab warns the owner when one is smaller.
 - Alpaca nets positions and refuses opposing brackets on one symbol, so shorts use a second account.
 - Bots can set price alerts for the owner (`api/_botAlerts.js`): at most two each, checked in code, and
   a bot's new ones replace its old ones. They live on the account; `src/botAlerts.js` joins them with the

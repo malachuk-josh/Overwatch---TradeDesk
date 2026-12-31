@@ -37,7 +37,7 @@ function brokerCall(acct, path, init) {
   const url = new URL(path, "https://x");
   const now = new Date().toISOString();
   if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt });
-  if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity: "100000", shorting_enabled: true });
+  if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity, multiplier: "4", shorting_enabled: true });
   if (url.pathname === "/v2/orders:by_client_order_id") {
     const o = [...orders.values()].find((x) => x.client_order_id === url.searchParams.get("client_order_id"));
     return o ? reply(o) : reply({ message: "order not found" }, 404);
@@ -61,7 +61,7 @@ function brokerCall(acct, path, init) {
   }
   return orders.has(id) ? reply(orders.get(id)) : reply({ message: "not found" }, 404);
 }
-let closeAt;
+let closeAt, equity = "1000000";
 const at = (hm) => { vi.setSystemTime(new Date(`2027-01-05T${hm}:00-05:00`)); };
 const tick = async () => {
   const res = response();
@@ -266,6 +266,15 @@ describe("the paper desk", () => {
     at("15:25"); await tick(); expect((await post("reset")).code).toBe(200);
     expect(state().trades).toHaveLength(0);
     expect([...store.keys()].some((k) => k.startsWith("overwatch:paper:past:"))).toBe(true);
+  });
+
+  it("warns the owner when an account can't back every bot, and never sizes past a bot's money", async () => {
+    at("10:05"); await tick();
+    expect((await post("status")).data.small).toEqual([]);
+    for (const t of state().trades) expect(t.qty * t.entry).toBeLessThanOrEqual(100_000);
+    expect(by("jack")[0].qty).toBe(166); // $500 at risk over a $3.01 stop
+    equity = "100000"; at("10:20"); await tick(); equity = "1000000";
+    expect((await post("status")).data.small).toEqual([{ side: "main", equity: 100000 }, { side: "shorts", equity: 100000 }]);
   });
 
   it("says so when the keys are missing or refused", async () => {

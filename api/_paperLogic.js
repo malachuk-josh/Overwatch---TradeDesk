@@ -12,7 +12,7 @@ export const BOTS = Object.freeze({
 });
 
 export const RULES = Object.freeze({
-  bankroll: 25_000,       // each bot's own starting money
+  bankroll: 100_000,      // each bot's own starting money; a position is never worth more than the bot has
   riskPct: 0.5,           // of the bot's equity, lost if the stop is hit
   dailyLossPct: 1.5,      // a bot stops for the day past this
   deskDailyLossPct: 0.5,    // all bots stop for the day past this, of the combined bankroll
@@ -70,6 +70,9 @@ export function sizeTrade(proposal, price, equity) {
   if (qty < 1) return { refused: "too small to size" };
   return { qty, entry: round(entry), risk: round(risk * qty) };
 }
+
+/** What an account must be able to hold if every bot is fully invested on its side at once. */
+export const POWER_NEEDED = Object.keys(BOTS).length * RULES.bankroll;
 
 /** Which account a trade goes to, or why it can't. */
 export function routeTrade(state, { side, symbol }, has) {

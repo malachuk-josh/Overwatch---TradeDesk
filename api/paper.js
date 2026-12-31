@@ -15,7 +15,7 @@ import { consumeRateLimit } from "./archive/_shared.js";
 import { randomBytes } from "node:crypto";
 import * as broker from "./_alpaca.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, blocked, emptyState, equityOf, hourBars, isOpen, orderDone, routeTrade, sizeTrade, standings } from "./_paperLogic.js";
+import { BOTS, POWER_NEEDED, RULES, applyOrders, blocked, emptyState, equityOf, hourBars, isOpen, orderDone, routeTrade, sizeTrade, standings } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -170,7 +170,8 @@ async function run(state, save) {
   const note = (bot, text) => state.notes.push({ at: Date.now(), bot, text });
 
   const [clock, infoA, infoB] = await Promise.all([broker.getClock(a), broker.getAccount(a), b ? broker.getAccount(b) : null]);
-  state.broker = { a: { status: infoA.status, equity: Number(infoA.equity) }, b: infoB && { status: infoB.status, equity: Number(infoB.equity), shorting: infoB.shorting_enabled } };
+  const about = (info) => info && { status: info.status, equity: Number(info.equity), power: Number(info.equity) * (Number(info.multiplier) || 1), shorting: info.shorting_enabled };
+  state.broker = { a: about(infoA), b: about(infoB) };
   const toClose = (Date.parse(clock.next_close) - now) / 60_000;
 
   for (const trade of state.trades.filter(isOpen)) {
@@ -327,6 +328,7 @@ async function status(req, uid) {
   const today = btEt(Date.now() / 1000).day;
   return {
     owner: await isOwner(req, uid),
+    small: Object.entries(state.broker || {}).filter(([, x]) => x?.power < POWER_NEEDED).map(([id, x]) => ({ side: id === "b" ? "shorts" : "main", equity: x.equity })),
     setup: { longs: Boolean(a), shorts: Boolean(b), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct, enoughTrades: RULES.enoughTrades },
