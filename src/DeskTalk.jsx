@@ -401,7 +401,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
               if (!ignoreReply.current && PERSONAS[event.lead]) pendingHandoff.current = { lead: event.lead, question: event.question || "" };
             } else {
               try {
-                actionRef.current?.(event);
+                actionRef.current?.({ ...event, by: forLead });
               } catch {
                 // one failed action shouldn't end the conversation
               }

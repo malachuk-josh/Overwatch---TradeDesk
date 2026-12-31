@@ -3,18 +3,30 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Bot from "lucide-react/dist/esm/icons/bot.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
+import User from "lucide-react/dist/esm/icons/user.mjs";
 import { LeadMark } from "./home.jsx";
+import { PERSONAS } from "./personas.js";
 
 const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
 const HOW = { stop: "hit its stop", target: "hit its target", time: "closed at the time limit" };
+/** Who set an alert: a desk lead's mark, the scalper's, or yours. */
+export const AlertBy = ({ by }) => {
+  const name = !by ? "You" : by === "scalper" ? "Scalper" : PERSONAS[by]?.name || "A bot";
+  return (
+    <span className="alert-by" title={by ? `Set by ${name}` : "Set by you"}>
+      {PERSONAS[by] ? <LeadMark id={by} size={18} /> : <span className="bot-mark" aria-hidden="true">{by ? <Bot size={11} /> : <User size={11} />}</span>}
+      {name}
+    </span>
+  );
+};
 const Mark = ({ id, kind }) => (kind === "lead" ? <LeadMark id={id} size={22} /> : <span className="bot-mark" aria-hidden="true">{kind === "control" ? "?" : <Bot size={13} />}</span>);
 
-const callPaper = async (op, getToken) => {
+export const callPaper = async (op, getToken, extra = {}) => {
   const token = await getToken();
-  const res = await fetch("/api/paper", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ op }) });
+  const res = await fetch("/api/paper", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ op, ...extra }) });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error || `The paper desk answered ${res.status}`);
   return body.data;

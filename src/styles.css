@@ -1956,3 +1956,9 @@ body.talk-on .toasts{bottom:92px}
 .bots-row .chip{margin-left:6px}
 .bots-res{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn{min-height:44px}}
+
+/* ---- Who set a price alert ---- */
+.alert-by{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;font-weight:600;color:var(--text)}
+.alert-by .bot-mark{width:18px;height:18px}
+.alert-label{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:520px){.alert-row{flex-wrap:wrap;row-gap:5px}.alert-row .alert-label{order:9;flex:1 0 100%;white-space:normal}.alert-row .alert-by{margin-right:auto}}
