@@ -28,13 +28,13 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
 
 const pushes = [];
 let gone = null;
-vi.mock("web-push", () => ({ default: {
+vi.mock("web-push", () => ({
   generateVAPIDKeys: () => ({ publicKey: "pub", privateKey: "priv" }),
   sendNotification: vi.fn(async (sub, body) => {
     if (sub.endpoint === gone) throw Object.assign(new Error("gone"), { statusCode: 410 });
     pushes.push({ to: sub.endpoint, ...JSON.parse(body) });
   }),
-} }));
+}));
 
 const { default: handler } = await import("../api/paper.js");
 
