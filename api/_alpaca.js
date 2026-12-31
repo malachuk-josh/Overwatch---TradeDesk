@@ -52,6 +52,9 @@ const orNull = (promise) => promise.catch((error) => { if (error.status === 404)
 
 export const getClock = (account) => trading(account, "/v2/clock");
 export const getAccount = (account) => trading(account, "/v2/account");
+/** The account's value every five minutes since the market last opened, with the close before that as `base_value`. */
+export const getHistory = (account) => trading(account, "/v2/account/portfolio/history?period=intraday")
+  .catch((error) => { if (![400, 422].includes(error.status)) throw error; return trading(account, "/v2/account/portfolio/history?period=1D&timeframe=5Min"); });
 export const getOrder = (account, id) => trading(account, `/v2/orders/${encodeURIComponent(id)}?nested=true`);
 export const cancelOrder = (account, id) => orNull(trading(account, `/v2/orders/${encodeURIComponent(id)}`, { method: "DELETE" }))
   .catch((error) => { if (error.status !== 422) throw error; }); // 422: already finished, nothing to cancel

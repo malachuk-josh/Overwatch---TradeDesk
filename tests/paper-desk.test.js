@@ -48,6 +48,10 @@ function brokerCall(acct, path, init) {
   const now = new Date().toISOString();
   if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt });
   if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity: "100000", options_trading_level: level });
+  if (url.pathname === "/v2/account/portfolio/history") {
+    if (url.searchParams.get("period") === "intraday" && noIntraday) return reply({ message: "invalid period" }, 422);
+    return reply({ timestamp: [1799159400, 1799159700, 1799160000], equity: [null, 100500, 99000], base_value: 98000 });
+  }
   if (url.pathname === "/v2/orders:by_client_order_id") {
     const o = [...orders.values()].find((x) => x.client_order_id === url.searchParams.get("client_order_id"));
     return o ? reply(o) : reply({ message: "order not found" }, 404);
@@ -69,7 +73,7 @@ function brokerCall(acct, path, init) {
   if (init.method === "DELETE") { const o = orders.get(id); if (o?.status === "new") o.status = "canceled"; return reply(null, 204); }
   return orders.has(id) ? reply(orders.get(id)) : reply({ message: "not found" }, 404);
 }
-let closeAt;
+let closeAt, noIntraday = false;
 const at = (hm) => { vi.setSystemTime(new Date(`2027-01-05T${hm}:00-05:00`)); };
 const tick = async () => {
   const res = response();
@@ -226,6 +230,16 @@ describe("the paper desk", () => {
     expect(state().trades.every((t) => t.status === "closed")).toBe(true);
     expect(by("jack")[0]).toMatchObject({ how: "time", exit: 2.5, pnl: 1000 });
     expect([...brokers.paper.orders.values()].some((o) => o.status === "new")).toBe(false);
+  });
+
+  it("shows what the account is worth now, against the close before", async () => {
+    at("10:05");
+    const want = { value: 100000, change: 2000, changePct: 2.04, day: "2027-01-05", line: [98000, 100500, 99000, 100000] };
+    expect((await post("account")).data.account).toEqual(want);
+    expect((await post("account", null)).code).toBe(401);
+    at("10:20"); noIntraday = true; // an older form of the request still works
+    expect((await post("status")).data.account).toEqual(want);
+    noIntraday = false;
   });
 
   it("waits when the account can't buy options, and says so", async () => {
