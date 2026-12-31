@@ -357,6 +357,7 @@ describe("the paper desk", () => {
       store.set("overwatch:paper:v1", JSON.stringify(s));
       at("10:35"); expect((await tick()).statusCode).toBe(200);
       const { data } = await post("status");
+      expect(Date.parse(data.trades[0].entryAt)).toBeGreaterThan(0); // the page shows when each trade got in and out
       expect(JSON.stringify(data)).not.toMatch(/coin/);
       expect(by("coin")).toHaveLength(1);
     });

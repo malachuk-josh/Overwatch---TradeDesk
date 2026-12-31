@@ -16,6 +16,9 @@ const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
 const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value", desk: "closed by the desk", held: "held as long as the rules allow" };
 const CALL = { pass: "PASSED", long: "CALL", short: "PUT", hold: "HOLDING", close: "CLOSED IT" };
+const fillTime = (at) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** When a trade got out. The date is left off when it's the day it got in. */
+const outTime = (t) => { const [day, time] = fillTime(t.exitAt).split(", "); return t.entryAt && fillTime(t.entryAt).startsWith(`${day},`) ? time : `${day}, ${time}`; };
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 /** Calendar days to expiration: from today while a trade is open, from the day it was opened once it's over. */
 const dte = (t, today) => Math.round((Date.parse(t.expiry) - Date.parse(["closed", "void"].includes(t.status) ? t.day : today)) / 864e5);
@@ -103,7 +106,8 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
       <div>
         <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b> at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
         <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
-        <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
+        <p className="bots-times"><span>{t.entryAt ? <>In <b>{fillTime(t.entryAt)}</b>{!t.exitAt && " ET"}</> : shortDay(t.day)}</span>{t.exitAt && <> · <span>Out <b>{outTime(t)}</b> ET</span></>}</p>
+        <p>Expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
       </div>
     </div>
   );
