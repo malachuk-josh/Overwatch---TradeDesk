@@ -15,7 +15,7 @@ function nameOf(half, env) {
   return others.length === 1 ? others[0] : null;
 }
 
-/** The paper account the bots share. Its default $100,000 covers every bot's premiums at once. */
+/** The one paper account the bots share. */
 export function account(env = process.env) {
   const key = nameOf("key", env), secret = nameOf("secret", env);
   return key && secret ? { key: env[key].trim(), secret: env[secret].trim() } : null;

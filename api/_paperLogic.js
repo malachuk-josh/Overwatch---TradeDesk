@@ -14,7 +14,7 @@ export const BOTS = Object.freeze({
 });
 
 export const RULES = Object.freeze({
-  bankroll: 25_000,       // each bot's own starting money
+  bankroll: 100_000,      // each bot's own starting money
   riskPct: 2,             // of the bot's equity, lost if the premium falls to its floor
   floor: 0.5,             // a stop rests at the broker at this share of the premium paid
   daysOut: [2, 9],        // calendar days to expiry: near-term, never same-day
