@@ -93,35 +93,43 @@ export class DeepgramListener {
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC();
     this.ctx.resume();
+    const rate = this.ctx.sampleRate;
     const token = await this.getToken?.().catch(() => null);
-    const terms = this.terms.filter((t) => /^[A-Za-z0-9&.\- ]{2,24}$/.test(t)).slice(0, 40).join(",");
-    const tokenRes = await fetch(`/api/voice?op=stt-token${terms ? `&terms=${encodeURIComponent(terms)}` : ""}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    // How far listening got, how loud the mic was and how many answers came back (never the words):
+    // the server logs it, because from there a browser that can't hear looks like one nobody used.
+    let step = "token";
+    let peak = 0;
+    let answers = 0;
+    setTimeout(() => fetch(`/api/voice?op=mic&r=${step}.${rate}.${peak}.${answers}`, { headers }).catch(() => {}), 6000);
+    // The server checks the terms.
+    const tokenRes = await fetch(`/api/voice?op=stt-token&terms=${encodeURIComponent(this.terms.slice(0, 40))}`, { headers });
     if (!tokenRes.ok) throw new Error((await tokenRes.json().catch(() => ({}))).error || "Couldn't start listening.");
     const { token: grant, keyterms } = await tokenRes.json();
 
     // Echo cancellation keeps the desk from hearing itself, which is what makes interrupting work.
+    step = "mic";
     this.stream = await takeMic({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 
-    const pause = Math.round(Math.min(2000, Math.max(200, this.pauseMs)));
+    const pause = this.pauseMs;
     const q = new URLSearchParams({
       model: "nova-3",
       language: "en",
       smart_format: "true",
       interim_results: "true",
-      endpointing: String(pause),
+      endpointing: pause,
       // The backstop when no clear pause is detected; Deepgram's minimum is 1000 ms.
-      utterance_end_ms: String(Math.min(5000, Math.max(1000, pause + 700))),
+      utterance_end_ms: pause + 700,
       vad_events: "true",
       // Raw 16-bit PCM behaves the same on every browser, iPhone home-screen apps included.
       encoding: "linear16",
-      sample_rate: String(this.ctx.sampleRate),
+      sample_rate: rate,
       channels: "1",
     });
     for (const k of keyterms || []) q.append("keyterm", k);
     const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${q}`, ["bearer", grant]);
     this.ws = ws;
+    step = "connect";
 
     ws.onmessage = (msg) => {
       let data;
@@ -131,6 +139,7 @@ export class DeepgramListener {
         return;
       }
       if (data.type === "Results") {
+        answers++;
         const text = data.channel?.alternatives?.[0]?.transcript || "";
         if (data.is_final) {
           if (text) this.finals.push(text);
@@ -146,8 +155,12 @@ export class DeepgramListener {
     };
     await new Promise((resolve, reject) => {
       ws.onopen = resolve;
-      ws.onerror = ws.onclose = () => reject(new Error("Couldn't connect to the listening service."));
-      setTimeout(ws.onerror, 8000);
+      const fail = () => reject(new Error("Couldn't connect to the listening service."));
+      ws.onclose = (e) => {
+        step += e.code;
+        fail();
+      };
+      setTimeout(fail, 8000);
     });
     // Only once it's open: a refused connection rejects above, so the caller can fall back at once.
     ws.onerror = () => this.events.onError("Lost the connection to the listening service.");
@@ -156,6 +169,7 @@ export class DeepgramListener {
       if (!this.closed) this.events.onClose();
     };
 
+    step = "audio";
     if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
     this.source = this.ctx.createMediaStreamSource(this.stream);
     this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
@@ -170,8 +184,10 @@ export class DeepgramListener {
         pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
       }
       ws.send(pcm.buffer);
+      step = "open";
+      for (const v of pcm) if (v > peak) peak = v;
       if (quiet < 0) return;
-      quiet = pcm.some((v) => v > 30 || v < -30) ? -1 : quiet + input.length / this.ctx.sampleRate;
+      quiet = peak > 30 ? -1 : quiet + input.length / rate;
       if (quiet > 4) {
         quiet = -1;
         this.events.onSilent?.(this.stream?.getAudioTracks()[0]?.label);
