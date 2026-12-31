@@ -39,6 +39,7 @@ import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
 import { BrowserListener, DeepgramListener, browserRecognitionAvailable, listMics, releaseMic, savedMic } from "./voice/listeners.js";
 import { playEarcon, unlockEarcons } from "./voice/earcons.js";
 import { talkStore, useTalkState } from "./voice/talkStore.js";
+import { THEMES, themeClass } from "./theme.js";
 
 const LEADS = Object.keys(PERSONAS);
 const DEFAULT_LEAD = "jack";
@@ -106,7 +107,7 @@ export function actionLabel(a) {
     case "note": return "Pinned to the desk note";
     case "refresh": return "Refreshing the desk";
     case "build": return `Building a thesis${a.symbol ? ` on ${a.symbol}` : ""}`;
-    case "theme": return `${a.mode === "light" ? "Light" : "Dark"} mode`;
+    case "theme": return `${THEMES.find((t) => t.id === a.mode)?.label || "Dark"} theme`;
     case "handoff": return `Over to ${PERSONAS[a.lead]?.name || a.lead}`;
     default: return "";
   }
@@ -114,7 +115,7 @@ export function actionLabel(a) {
 
 let nextId = 1;
 
-export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, lightMode = false }) {
+export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, theme = "dark" }) {
   const signedIn = Boolean(auth?.signedIn);
   // useAuthSync hands back a new object on every app render. Anything keyed on it (the speaker,
   // above all) would be torn down and rebuilt mid-sentence, so the token getter is read through a
@@ -790,7 +791,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const modeNote = handsFree ? "The mic stays open between replies. Best in private." : "The mic closes when you stop talking. Good in public.";
 
   const layer = (
-    <div className={`talk-layer${lightMode ? " light" : ""}`} data-view={view}>
+    <div className={`talk-layer${themeClass(theme)}`} data-view={view}>
       {view === "bar" ? (
         <div className="talk-bar" data-state={status} role="region" aria-label="Talk to the desk">
           <button type="button" className="talk-bar-main" onClick={() => setView("panel")} aria-label="Open the conversation">
