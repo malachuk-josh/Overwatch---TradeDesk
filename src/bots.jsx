@@ -169,6 +169,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
             </tbody>
           </table>
         </div>
+        <p className="bots-foot">* Trade is still open.</p>
       </section>
 
       <section className="card bots-pad">
