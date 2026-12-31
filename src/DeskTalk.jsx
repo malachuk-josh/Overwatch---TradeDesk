@@ -90,7 +90,7 @@ function statusText(status, handsFree, duplex, name) {
 }
 
 const VIEW_LABEL = {
-  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-algo": "Algo Lab",
+  today: "Today", pulse: "Market Pulse", news: "News Intel", calendar: "Calendar", "lab-algo": "Algo Lab", "lab-bots": "Bots",
   "lab-thesis": "Thesis Lab", "library-journal": "Jack's Journal", "library-theses": "Thesis Archive",
    "library-scoreboard": "Scoreboard", alerts: "Price alerts", notes: "Desk notes", settings: "Settings",
 };

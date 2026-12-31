@@ -9,7 +9,7 @@ export const PERSONAS = {
   },
   jesse: {
     name: "Uncle Jesse",
-    mark: "GJ",
+    mark: "UJ",
     color: "#F2B84B",
     style: "Livermore's ghost — a century-plus of tape reading, trend-following, ruthless discipline",
   },

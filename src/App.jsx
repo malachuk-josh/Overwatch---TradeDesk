@@ -74,6 +74,7 @@ import { createPortal as portal } from "react-dom";
 import { CLERK_ENABLED, AuthControl, GatedSignIn, useAuthSync, loadUserSettings, saveUserSettings, loadUserArchive, saveUserArchive } from "./auth.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
+import { BotsTab } from "./bots.jsx";
 import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
@@ -4858,11 +4859,13 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   const TOOL_TABS = [
     { id: "synthesis", label: "Thesis", Icon: Sparkles },
     { id: "algo", label: "Algo", Icon: Bot },
+    { id: "bots", label: "Bots", Icon: Trophy },
   ];
+  const toolOn = TOOL_TABS.some((x) => x.id === toolView) ? toolView : "synthesis";
   const toolSeg = (
     <div className="seg" style={{ maxWidth: 720 }} role="tablist" aria-label="Lab tools">
       {TOOL_TABS.map((t) => (
-        <button key={t.id} role="tab" aria-selected={(toolView === "algo") === (t.id === "algo")} className={(toolView === "algo") === (t.id === "algo") ? "on" : ""} onClick={() => setToolView(t.id)}>
+        <button key={t.id} role="tab" aria-selected={toolOn === t.id} className={toolOn === t.id ? "on" : ""} onClick={() => setToolView(t.id)}>
           <t.Icon size={13} /> {t.label}
         </button>
       ))}
@@ -4918,6 +4921,15 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   // Once a thesis is on the tape (or one is loading / errored), split into controls-left + output-right.
   // Before that, the controls ride consolidated across the top instead of leaving a big empty pane.
   const showSplit = !!t || thesis.status === "loading" || thesis.status === "error";
+
+  if (toolView === "bots") {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {toolSeg}
+        <BotsTab auth={auth} notify={notify} signIn={<GatedSignIn label="Sign in to see the bots" />} />
+      </div>
+    );
+  }
 
   if (toolView === "algo") {
     return (
@@ -8191,7 +8203,7 @@ export default function Overwatch() {
       case "view": {
         const [area, sub] = String(a.view).split("-");
         if (["today", "pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
-        else if (area === "lab") { subView("thesis", sub === "algo" ? "algo" : "synthesis"); setTab("thesis"); }
+        else if (area === "lab") { subView("thesis", ["algo", "bots"].includes(sub) ? sub : "synthesis"); setTab("thesis"); }
         else if (area === "library") { subView("library", { journal: "journal", theses: "archive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
         else if (a.view === "alerts") setAlertsOpen(true);
         else if (a.view === "notes") setNotesOpen(true);
