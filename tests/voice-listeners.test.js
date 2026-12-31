@@ -51,3 +51,20 @@ describe("DeepgramListener turn endings", () => {
     expect(events.onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("the browser's own recognition", () => {
+  it("says what went wrong, and leaves plain silence to the caller", async () => {
+    const { BrowserListener } = await import("../src/voice/listeners.js");
+    const heard = [];
+    let rec;
+    vi.stubGlobal("window", { SpeechRecognition: class { constructor() { rec = this; } start() {} abort() {} } });
+    const l = new BrowserListener({ events: { onInterim() {}, onUtterance() {}, onClose() {}, onError: (m) => heard.push(m) } });
+    await l.start();
+    for (const error of ["not-allowed", "audio-capture", "network", "no-speech"]) rec.onerror({ error });
+    vi.unstubAllGlobals();
+    expect(heard).toHaveLength(3);
+    expect(heard[0]).toMatch(/blocked/);
+    expect(heard[1]).toMatch(/No microphone/);
+    expect(heard[2]).toMatch(/Chrome or Edge/);
+  });
+});
