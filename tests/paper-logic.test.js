@@ -43,12 +43,12 @@ describe("limits", () => {
     state.trades.push(closed("jack", 50));
     expect(blocked(state, "jack", "2027-01-04")).toMatch(/done/);
     expect(blocked(state, "jack", "2027-01-05")).toBeNull();
-    state.trades.push(closed("scalper", -400));
+    state.trades.push(closed("scalper", -RULES.bankroll * 0.016));
     expect(blocked(state, "scalper", "2027-01-04")).toMatch(/daily loss/);
   });
   it("stops everyone at the desk limit, and when paused", () => {
     const state = emptyState(1);
-    state.trades.push(...["jack", "jesse", "mike"].map((b) => closed(b, -300)));
+    state.trades.push(...["jack", "jesse", "mike"].map((b) => closed(b, -RULES.bankroll * 0.012)));
     expect(blocked(state, "ptj", "2027-01-04")).toMatch(/desk hit/);
     expect(blocked({ ...emptyState(1), paused: true }, "ptj", "x")).toBe("paused");
   });
@@ -82,13 +82,13 @@ describe("results", () => {
     const state = emptyState(1);
     state.spy = { start: 100, last: 101 };
     const c = (bot, pnl, r) => ({ bot, day: "d", status: "closed", pnl, r });
-    state.trades.push(c("jack", 100, 1), c("jack", -250, -1), c("mike", 50, 0.5), { bot: "ptj", status: "open", symbol: "SPY", side: "short", entry: 101, qty: 10 });
+    state.trades.push(c("jack", 100, 1), c("jack", -1001, -1), c("mike", 50, 0.5), { bot: "ptj", status: "open", symbol: "SPY", side: "short", entry: 101, qty: 10 });
     const { spyPct, rows } = standings(state, { SPY: price });
     expect(spyPct).toBe(0);
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
     expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 10, trades: 0, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -150, winRate: 50, avgR: 0, early: true, drawdownPct: 1 });
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, early: true, drawdownPct: 1 });
     expect(RULES.enoughTrades).toBeGreaterThanOrEqual(50);
   });
 });

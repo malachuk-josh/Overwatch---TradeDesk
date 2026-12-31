@@ -63,6 +63,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     !setup.schedule && "Add CRON_SECRET in Vercel so the scheduled checks can run, then redeploy.",
     !setup.ai && "Add ANTHROPIC_API_KEY so the desk leads can decide.",
     setup.longs && !setup.shorts && "Optional: add a second paper account (ALPACA_PAPER_KEY_SHORTS and ALPACA_PAPER_SECRET_SHORTS). Without it, a short is skipped when another bot is long the same symbol.",
+    ...(data.small || []).map((x) => `Your ${x.side} Alpaca paper account holds $${Math.round(x.equity).toLocaleString("en-US")}. If every bot trades at once it could run out and orders would be refused. Open a new paper account with $250,000 or more and use its keys.`),
   ].filter(Boolean);
   const reset = async () => {
     if (!sure) { setSure(true); setTimeout(() => setSure(false), 4000); return; }
