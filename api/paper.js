@@ -17,6 +17,7 @@ import { consumeRateLimit } from "./archive/_shared.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
+import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
 import { BOTS, RULES, applyOrders, blocked, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
 import {
@@ -342,7 +343,9 @@ export async function check() {
       console.error("paper desk run failed:", error?.name, error?.message);
     }
     state.checkedAt = Date.now();
-    await save();
+    const news = tradeNews(state);
+    await save(); // marked as announced first: a missed notification is better than a repeated one
+    await send(news).catch((error) => console.error("push failed:", error?.name));
     const open = state.trades.filter(isOpen).length;
     console.log("paper desk:", message, `${open} open, ${state.trades.length} total`);
     // Enough to tell from the logs alone who traded, what is protected and what went wrong. No reasoning, no balances.
@@ -411,8 +414,8 @@ export default async function handler(req, res) {
     const uid = await authUserId(req);
     if (!uid) return json(res, 401, { error: "Sign in to see the paper desk" });
     const op = req.body?.op;
-    if (!["status", "alerts", "dismiss", "check", "pause", "resume", "reset"].includes(op)) return json(res, 400, { error: "Unknown operation" });
-    const scope = ["status", "alerts"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
+    if (!["status", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
+    const scope = ["status", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
     if (!(await consumeRateLimit(req, res, { scope: `paper-${scope}`, identity: uid, limit: scope === "write" ? 10 : 60 }))) return json(res, 429, { error: "Too many requests" });
     if (op === "alerts") {
       const owner = await isOwner(req, uid);
@@ -424,6 +427,22 @@ export default async function handler(req, res) {
         const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).filter((id) => typeof id === "string" && /^bot-[a-z0-9-]{1,60}$/.test(id)).slice(0, 40);
         await removeAlerts(ids);
         return json(res, 200, { data: { removed: ids.length } });
+      }
+      if (op === "push-status") {
+        const { endpoint } = req.body;
+        return json(res, 200, { data: { key: await publicKey(), on: typeof endpoint === "string" && await hasDevice(endpoint) } });
+      }
+      if (op === "push-on") {
+        const device = checkSubscription(req.body.subscription);
+        if (!device) return json(res, 400, { error: "This device's notification address wasn't recognized" });
+        // The first notification proves it works. If it isn't accepted, the switch doesn't turn on.
+        if (!(await send([{ title: "Bot notifications are on", body: "You'll hear when a bot opens or closes a trade.", tag: "push-on" }], device))) return json(res, 502, { error: "The test notification couldn't be sent. Try again." });
+        await addDevice(device);
+        return json(res, 200, { data: { on: true } });
+      }
+      if (op === "push-off") {
+        if (typeof req.body.endpoint === "string") await removeDevice(req.body.endpoint);
+        return json(res, 200, { data: { on: false } });
       }
       if (op === "pause") await redisCmd(["SET", PAUSE, "1"]);
       if (op === "resume") await redisCmd(["DEL", PAUSE]);

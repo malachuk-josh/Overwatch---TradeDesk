@@ -119,6 +119,9 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   a bot's new ones replace its old ones. They live on the account; `src/botAlerts.js` joins them with the
   device's own alerts on each sync. An alert's `by` is the bot or lead that set it (none means you), and
   `AlertBy` in `src/bots.jsx` draws the badge.
+- The owner can turn on push notifications per device (`api/_push.js`, `src/push.js`, `public/sw.js`). Each run
+  announces trades that opened or closed since the last one, once each (`told` on the trade). The signing keys
+  are generated and kept in Redis. `sw.js` must never get a fetch handler, or it could pin an old version.
 - Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser
