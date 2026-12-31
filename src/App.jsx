@@ -82,7 +82,7 @@ import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
-import { PHONE_MAX, TAB_IDS, saveSplit, savedSplit, shownTab, tabsFor } from "./layout.js";
+import { PHONE_MAX, SPLIT_MIN, TAB_IDS, defaultSplit, opensRight, placeOf, saveSplit, savedSplit, shownTab, startLayout, subKey, tabsFor, viewOn } from "./layout.js";
 
 /* ================================================================
    OVERWATCH // DAILY BIAS DESK
@@ -503,6 +503,7 @@ const accountArchiveKey = (userId) => `${ARCHIVE_KEY}:${userId || "signed-out"}`
 const TAB_KEY = "overwatch:tab";
 // Valid tab ids — layout restore is validated against these so a stale/bad id can't blank the view.
 const safeTab = (id, fallback = "today") => (TAB_IDS.includes(id) ? id : fallback);
+try { startLayout(localStorage, window.innerWidth); } catch { /* storage blocked: the defaults below apply */ }
 // On a phone the first open of each day lands on Today; after that a refresh keeps the view you were on.
 const TAB_DAY_KEY = "overwatch:tab:day";
 const FIRST_OPEN_TODAY = (() => {
@@ -932,12 +933,12 @@ const saveStored = async (key, val) => {
 // survive a refresh instead of snapping back to defaults.
 // A desk lead opening a Lab or Library sub-tab by voice (see talkActionsRef in Overwatch).
 const SUBVIEW_EVENT = "overwatch:subview";
-const useSubViewEvent = (pane, setView) => {
+const useSubViewEvent = (pane, right, setView) => {
   useEffect(() => {
-    const on = (e) => { if (e.detail?.pane === pane && typeof e.detail.view === "string") setView(e.detail.view); };
+    const on = (e) => { if (e.detail?.pane === pane && e.detail.right === right && typeof e.detail.view === "string") setView(e.detail.view); };
     window.addEventListener(SUBVIEW_EVENT, on);
     return () => window.removeEventListener(SUBVIEW_EVENT, on);
-  }, [pane, setView]);
+  }, [pane, right, setView]);
 };
 
 const usePersistentState = (key, initial) => {
@@ -4807,7 +4808,7 @@ const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = f
    TAB — THESIS LAB
    ================================================================ */
 
-const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, notify, auth, onArmAlert = null }) => {
+const ThesisTab = ({ right = false, instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, notify, auth, onArmAlert = null }) => {
   const pillarScores = useMemo(() => computePillarFactorScores({ market, news, points }), [market, news, points]);
   // Nothing generated this session and nothing explicitly recalled — default to the most recent
   // archived thesis (newest-first) rather than an empty prompt, same unwrap as the Library's row click.
@@ -4850,8 +4851,8 @@ const ThesisTab = ({ instrument, setInstrument, secondary, setSecondary, weights
   const [noteShown, setNoteShown] = useState(() => !!(notes && notes.trim()));
   // The radar is the fine-tune surface; it starts open only for a hand-tuned mix.
   const [mixOpen, setMixOpen] = useState(() => !THESIS_PRESETS.some((p) => weightsMatchPreset(weights, p.w)));
-  const [toolView, setToolView] = usePersistentState("overwatch:thesis:toolview", "synthesis");
-  useSubViewEvent("thesis", setToolView);
+  const [toolView, setToolView] = usePersistentState(subKey("thesis", right), "synthesis");
+  useSubViewEvent("thesis", right, setToolView);
   // With a thesis on screen the setup folds to a one-line bar, so the call is what you see first.
   const [setupOpen, setSetupOpen] = usePersistentState("overwatch:thesis:setup:open", false);
   // Symmetric fix for the Thesis Archive: opening a saved (or sample) thesis from the Library or
@@ -5779,7 +5780,7 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
   );
 };
 
-const ArchiveTab = ({
+const ArchiveTab = ({ right = false,
   notify = null,
   archiveHistory,
   viewing,
@@ -5814,8 +5815,8 @@ const ArchiveTab = ({
   // Library sub-nav — one focused tool at a time instead of a long stack of accordion cards
   // (mirrors the Thesis Lab / Algo Lab split). Journal leads since it was the section shown
   // open by default before this became tabbed.
-  const [libTab, setLibTab] = usePersistentState("overwatch:library:toolview", "journal");
-  useSubViewEvent("library", setLibTab);
+  const [libTab, setLibTab] = usePersistentState(subKey("archives", right), "journal");
+  useSubViewEvent("archives", right, setLibTab);
   // A stored view that points at a section that no longer exists goes back to the Journal.
   useEffect(() => { if (libTab === "academy" || libTab === "researcharchive") setLibTab("journal"); }, [libTab, setLibTab]);
   // Re-clicking the Jack's Journal tab while it's already active closes any open letter — bump a token
@@ -7096,7 +7097,7 @@ export default function Overwatch() {
   const phone = winW <= PHONE_MAX;
   const [pickedTab, setTab] = useState(() => { try { return FIRST_OPEN_TODAY && phone ? "today" : safeTab(localStorage.getItem(TAB_KEY)); } catch { return "today"; } });
   // Split view: the right-pane tab id (null = single-tab mode).
-  const [splitTab, setSplitTab] = useState(() => { try { return savedSplit(localStorage, pickedTab); } catch { return "news"; } });
+  const [splitTab, setSplitTab] = useState(() => { try { return savedSplit(localStorage, pickedTab); } catch { return defaultSplit(pickedTab); } });
   // Today is the phone's home screen only, so a computer shows another tab in its place.
   const tab = shownTab(pickedTab, splitTab, phone);
   // Scroll is a document-level value, so it used to survive tab switches — land on News from the
@@ -7155,17 +7156,17 @@ export default function Overwatch() {
   useEffect(() => { try { localStorage.setItem(TAB_KEY, pickedTab); } catch {} }, [pickedTab]);
 
   // Split view is offered on desktop widths only; the right pane shows a second tab beside the main one.
-  const splitEligible = winW >= 1024;
+  const splitEligible = winW >= SPLIT_MIN;
   const splitOn = splitEligible && !!splitTab;
   // Remember the last split layout so toggling split off then on restores the same right-pane tab
   // instead of jumping to a default.
-  const [lastSplitTab, setLastSplitTab] = usePersistentState("overwatch:lastsplit", "news");
+  const [lastSplitTab, setLastSplitTab] = usePersistentState("overwatch:lastsplit", "thesis");
   const toggleSplit = () => {
     if (splitTab) {
       setLastSplitTab(splitTab);
       setSplitTab(null);
     } else {
-      const restore = tabsFor(false).includes(lastSplitTab) && lastSplitTab !== tab ? lastSplitTab : (tab === "news" ? "pulse" : "news");
+      const restore = tabsFor(false).includes(lastSplitTab) && lastSplitTab !== tab ? lastSplitTab : defaultSplit(tab);
       setSplitTab(restore);
     }
   };
@@ -8019,7 +8020,8 @@ export default function Overwatch() {
     return {
       nav: {
         today: phone, // only phones have the Today screen
-        tab,
+        screen: splitOn ? { left: viewOn(localStorage, tab), right: viewOn(localStorage, splitTab, true) } : viewOn(localStorage, tab),
+        canSplit: splitEligible, // wide enough for two pages side by side
         instrument,
         instruments: [...THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })), ...(market.data?.hot || []).filter((h) => canBuildOn(h.symbol) && !THESIS_INSTRUMENT_SYMBOLS.has(h.symbol)).map((h) => ({ s: h.symbol, n: h.name }))],
         theses: savedTheses.map((e) => {
@@ -8156,7 +8158,7 @@ export default function Overwatch() {
           lean: "auto",
           risk: "balanced",
           deskTools: DEFAULT_DESK_TOOLS,
-          layout: { tab: "pulse", splitTab: "news", theme: DEFAULT_THEME },
+          layout: { tab: "pulse", splitTab: "thesis", theme: DEFAULT_THEME },
         }, cloudRevisions.current.settings);
         cloudRevisions.current.settings = saved.revision;
       } catch (error) {
@@ -8216,18 +8218,22 @@ export default function Overwatch() {
     navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
   }, []);
+  /** Open a tab, and a page inside it, on the side asked for ("full" is the whole screen). */
+  const openOn = (id, sub, side) => {
+    const right = opensRight(id, side, { tab, splitTab, wide: splitEligible });
+    if (sub) {
+      // Write the page's stored value (read when the tab mounts) and tell a mounted one directly.
+      try { localStorage.setItem(subKey(id, right), JSON.stringify(sub)); } catch { /* storage blocked */ }
+      window.dispatchEvent(new CustomEvent(SUBVIEW_EVENT, { detail: { pane: id, right, view: sub } }));
+    }
+    (right ? setSplitTab : setTab)(id);
+    if (side === "full") setSplitTab(null);
+  };
   talkActionsRef.current = (a) => {
-    const subView = (pane, view) => {
-      // Write the sub-tab's stored value (read when the tab mounts) and tell a mounted one directly.
-      try { localStorage.setItem(pane === "thesis" ? "overwatch:thesis:toolview" : "overwatch:library:toolview", JSON.stringify(view)); } catch { /* storage blocked */ }
-      window.dispatchEvent(new CustomEvent(SUBVIEW_EVENT, { detail: { pane, view } }));
-    };
     switch (a.action) {
       case "view": {
-        const [area, sub] = String(a.view).split("-");
-        if (["today", "pulse", "news", "calendar"].includes(a.view)) setTab(a.view);
-        else if (area === "lab") { subView("thesis", ["algo", "bots"].includes(sub) ? sub : "synthesis"); setTab("thesis"); }
-        else if (area === "library") { subView("library", { journal: "journal", theses: "archive", scoreboard: "scoreboard" }[sub] || "journal"); setTab("archives"); }
+        const place = placeOf(a.view);
+        if (place) openOn(place.id, place.sub, a.side);
         else if (a.view === "alerts") setAlertsOpen(true);
         else if (a.view === "notes") setNotesOpen(true);
         else if (a.view === "settings") setSettingsOpen(true);
@@ -8235,11 +8241,11 @@ export default function Overwatch() {
         break;
       }
       case "instrument":
-        if (canBuildOn(a.symbol)) { setInstrument(a.symbol); subView("thesis", "synthesis"); setTab("thesis"); }
+        if (canBuildOn(a.symbol)) { setInstrument(a.symbol); openOn("thesis", "synthesis"); }
         break;
       case "thesis": {
         const e = archiveHistory.find((x) => x._id === a.id);
-        if (e) { setViewing(e._type === "newsletter" ? e._thesis || e : e); subView("thesis", "synthesis"); setTab("thesis"); }
+        if (e) { setViewing(e._type === "newsletter" ? e._thesis || e : e); openOn("thesis", "synthesis"); }
         break;
       }
       case "alert":
@@ -8258,8 +8264,7 @@ export default function Overwatch() {
         break;
       case "build":
         if (canBuildOn(a.symbol)) setInstrument(a.symbol);
-        subView("thesis", "synthesis");
-        setTab("thesis");
+        openOn("thesis", "synthesis");
         setBuildTick((n) => n + 1);
         break;
       case "theme":
@@ -8277,12 +8282,8 @@ export default function Overwatch() {
   const callLeadName = displayPersonaName(call?.thesis._personaName) || PERSONAS[callLeadId].name;
   const canBuild = !CLERK_ENABLED || auth.signedIn;
   const todayEvents = (() => { const g = calendarEventGroups(points.data); return [...g.today, ...g.tomorrow, ...g.upcoming]; })();
-  const openThesisLab = (nav = setTab) => {
-    try { localStorage.setItem("overwatch:thesis:toolview", '"synthesis"'); } catch { /* storage blocked */ }
-    window.dispatchEvent(new CustomEvent(SUBVIEW_EVENT, { detail: { pane: "thesis", view: "synthesis" } }));
-    nav("thesis");
-  };
-  const openCall = (nav = setTab) => { setViewing(call && thesis.data?._id !== call.thesis._id ? call.thesis : null); openThesisLab(nav); };
+  const openThesisLab = (nav) => openOn("thesis", "synthesis", nav && (nav === setSplitTab ? "right" : "left"));
+  const openCall = (nav) => { setViewing(call && thesis.data?._id !== call.thesis._id ? call.thesis : null); openThesisLab(nav); };
   const [briefing, setBriefing] = useState(null);
   const openBriefing = () => {
     primeBriefing(auth.getToken);
@@ -8346,6 +8347,7 @@ export default function Overwatch() {
       case "thesis":
         return (
           <ThesisTab
+            right={nav === setSplitTab}
             instrument={instrument} setInstrument={setInstrument}
             secondary={secondary} setSecondary={setSecondary}
             weights={weights} setWeights={setWeights}
@@ -8367,6 +8369,7 @@ export default function Overwatch() {
       case "archives":
         return (
           <ArchiveTab
+            right={nav === setSplitTab}
             notify={notify}
             archiveHistory={effectiveArchiveHistory}
             viewing={viewing}

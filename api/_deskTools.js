@@ -28,11 +28,14 @@ export const VIEWS = Object.freeze({
 const SYMBOL = /^[A-Z][A-Z0-9.\-^=]{0,11}$/;
 const ID = /^[A-Za-z0-9_\-:.]{1,80}$/;
 
+const SIDES = ["left", "right", "full"];
+const PANELS = ["alerts", "notes", "memory", "settings"]; // these open over the page, on no side
+
 export const DESK_TOOLS = Object.freeze([
   {
     name: "open_view",
-    description: `Open a part of the Overwatch app for the trader when they ask ("show me the calendar", "pull up the scoreboard", "take me to my alerts"). Views: ${Object.entries(VIEWS).map(([k, v]) => `${k} (${v})`).join("; ")}.`,
-    input_schema: { type: "object", properties: { view: { type: "string", enum: Object.keys(VIEWS) } }, required: ["view"] },
+    description: `Open a part of the Overwatch app for the trader when they ask ("show me the calendar", "pull up the scoreboard", "take me to my alerts", "put the news on the right"). Views: ${Object.entries(VIEWS).map(([k, v]) => `${k} (${v})`).join("; ")}.`,
+    input_schema: { type: "object", properties: { view: { type: "string", enum: Object.keys(VIEWS) }, side: { type: "string", enum: SIDES, description: "Computers only, when they name a side of split view. full closes split view and shows just this" } }, required: ["view"] },
   },
   {
     name: "set_instrument",
@@ -112,7 +115,9 @@ export function runDeskTool(name, input, { context, lead, handoff }) {
       const view = str(args.view, 40);
       if (!Object.hasOwn(VIEWS, view)) return fail(`Unknown view "${view}". Use one of: ${Object.keys(VIEWS).join(", ")}.`);
       if (view === "today" && context?.nav?.today === false) return fail("Today is only in the phone app. On a computer, open pulse for the board or lab-thesis for the call.");
-      return done({ action: "view", view }, `Opened ${VIEWS[view].split(" — ")[0]}.`);
+      const side = SIDES.includes(args.side) && !PANELS.includes(view) ? args.side : "";
+      if (side && side !== "full" && !context?.nav?.canSplit) return fail("This screen is too narrow for split view. Open it without a side.");
+      return done({ action: "view", view, ...(side && { side }) }, `Opened ${VIEWS[view].split(" — ")[0]}${side === "full" ? " full screen" : side ? ` on the ${side}` : ""}.`);
     }
     case "set_instrument": {
       const symbol = str(args.symbol, 12).toUpperCase();

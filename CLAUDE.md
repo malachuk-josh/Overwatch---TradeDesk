@@ -93,8 +93,9 @@ if Deepgram refuses it, the app uses the browser's own recognition.
 ### Today and the desk's call
 
 Today is on phones only (760px and under), where it's the landing tab on the first open of each day (ET); a refresh keeps the
-tab you were on. A computer has no Today: it opens in split view, Market Pulse beside News, until its owner turns split view off.
-`src/layout.js` holds these rules; each device remembers its own tabs, split view and theme, and graphite is the theme for a new visitor.
+tab you were on. A computer has no Today: it opens in split view, Market Pulse beside the Lab's Bots page (`startLayout`), until its owner turns split view off.
+The snapshot's `nav.screen` tells the leads what's on each side, and `open_view` takes a `side`; each side keeps its own Lab and
+Library page (`subKey`). `src/layout.js` holds these rules; each device remembers its own tabs, split view and theme, and graphite is the theme for a new visitor.
 `currentCall` picks the newest real thesis and says whether it was made today: an older one is always
 labelled "last call" and never tinted, and samples never count. Price levels open one sheet (alert,
 pin, ask Jack) through `useLevelSheet()`; use it wherever a new level appears. The accent colour (blue; orange in graphite) means "you can
