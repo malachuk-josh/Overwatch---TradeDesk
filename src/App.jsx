@@ -83,6 +83,7 @@ import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved 
 import "./styles.css";
 import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
 import { PHONE_MAX, SPLIT_MIN, TAB_IDS, defaultSplit, opensRight, placeOf, saveSplit, savedSplit, shownTab, startLayout, subKey, tabsFor, viewOn } from "./layout.js";
+import { pointedRight, scrollPage, sectionsOn } from "./pageScroll.js";
 
 /* ================================================================
    OVERWATCH // DAILY BIAS DESK
@@ -8021,6 +8022,7 @@ export default function Overwatch() {
       nav: {
         today: phone, // only phones have the Today screen
         screen: splitOn ? { left: viewOn(localStorage, tab), right: viewOn(localStorage, splitTab, true) } : viewOn(localStorage, tab),
+        sections: splitOn ? { left: sectionsOn(), right: sectionsOn(true) } : sectionsOn(), // the cards on screen, top to bottom
         canSplit: splitEligible, // wide enough for two pages side by side
         instrument,
         instruments: [...THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })), ...(market.data?.hot || []).filter((h) => canBuildOn(h.symbol) && !THESIS_INSTRUMENT_SYMBOLS.has(h.symbol)).map((h) => ({ s: h.symbol, n: h.name }))],
@@ -8228,18 +8230,26 @@ export default function Overwatch() {
     }
     (right ? setSplitTab : setTab)(id);
     if (side === "full") setSplitTab(null);
+    return right;
   };
   talkActionsRef.current = (a) => {
     switch (a.action) {
       case "view": {
         const place = placeOf(a.view);
-        if (place) openOn(place.id, place.sub, a.side);
+        if (place) {
+          const right = openOn(place.id, place.sub, a.side);
+          // The page has to draw first, and may still be loading: try until the section is there.
+          if (a.section) [150, 600, 1500, 3000].reduce((found, ms) => found.then((ok) => ok || new Promise((r) => { setTimeout(() => r(scrollPage({ section: a.section, right })), ms); })), Promise.resolve(false));
+        }
         else if (a.view === "alerts") setAlertsOpen(true);
         else if (a.view === "notes") setNotesOpen(true);
         else if (a.view === "settings") setSettingsOpen(true);
         else if (a.view === "memory") setSettingsOpen("memory");
         break;
       }
+      case "scroll":
+        scrollPage({ section: a.section, to: a.to, right: splitOn && (a.side ? a.side === "right" : pointedRight()) });
+        break;
       case "instrument":
         if (canBuildOn(a.symbol)) { setInstrument(a.symbol); openOn("thesis", "synthesis"); }
         break;

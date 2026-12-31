@@ -32,6 +32,21 @@ describe("desk tools: checked against the turn's snapshot", () => {
     expect(ok("open_view", { view: "admin" }).ok).toBe(false);
   });
 
+  it("scrolls to a section that's on screen, on the side it's on", () => {
+    const nav = (sections) => ({ nav: { ...context.nav, sections } });
+    const pulse = ["Session read", "Fear & Greed Index", "Internals regime"];
+    expect(ok("scroll_page", { section: "the internals" }, "jack", nav(pulse)).action).toEqual({ action: "scroll", section: "Internals regime" });
+    expect(ok("scroll_page", { section: "fear and greed" }, "jack", nav(pulse)).action.section).toBe("Fear & Greed Index");
+    const split = nav({ left: pulse, right: ["Standings", "Notebooks"] });
+    expect(ok("scroll_page", { section: "standings" }, "jack", split).action).toEqual({ action: "scroll", section: "Standings", side: "right" });
+    expect(ok("scroll_page", { section: "standings", side: "left" }, "jack", split).ok).toBe(false);
+    expect(ok("scroll_page", { section: "economic calendar" }, "jack", split).result).toContain("right: Standings, Notebooks");
+    expect(ok("scroll_page", { to: "bottom", side: "right" }, "jack", split).action).toEqual({ action: "scroll", to: "bottom", side: "right" });
+    expect(ok("scroll_page", { to: "sideways" }).ok).toBe(false);
+    expect(ok("scroll_page", { section: "standings" }).ok).toBe(false);
+    expect(ok("open_view", { view: "pulse", section: "internals regime" }).action).toEqual({ action: "view", view: "pulse", section: "internals regime" });
+  });
+
   it("only switches to instruments the Lab actually has", () => {
     expect(ok("set_instrument", { symbol: "nvda" })).toMatchObject({ ok: true, action: { action: "instrument", symbol: "NVDA" } });
     const bad = ok("set_instrument", { symbol: "DOGE" });

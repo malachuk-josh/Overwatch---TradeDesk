@@ -38,6 +38,7 @@ import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
 import { BrowserListener, DeepgramListener, browserRecognitionAvailable, listMics, releaseMic, savedMic } from "./voice/listeners.js";
 import { playEarcon, unlockEarcons } from "./voice/earcons.js";
+import { PHONE_MAX } from "./layout.js";
 import { talkStore, useTalkState } from "./voice/talkStore.js";
 import { THEMES, themeClass } from "./theme.js";
 
@@ -101,6 +102,7 @@ const VIEW_LABEL = {
 export function actionLabel(a) {
   switch (a.action) {
     case "view": return `Opened ${VIEW_LABEL[a.view] || a.view}${a.side === "full" ? " full screen" : a.side ? ` on the ${a.side}` : ""}`;
+    case "scroll": return a.section ? `Scrolled to ${a.section}` : "";
     case "instrument": return `Lab focus: ${a.symbol}`;
     case "thesis": return "Opened a saved thesis";
     case "alert": return `Alert armed: ${a.symbol} ${a.level}`;
@@ -431,6 +433,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
             if (event.action === "handoff") {
               if (!ignoreReply.current && PERSONAS[event.lead]) pendingHandoff.current = { lead: event.lead, question: event.question || "" };
             } else {
+              // On a phone the open conversation covers the page they asked to see.
+              if ((event.action === "view" || event.action === "scroll") && window.innerWidth <= PHONE_MAX) setView("bar");
               try {
                 actionRef.current?.({ ...event, by: forLead });
               } catch {
