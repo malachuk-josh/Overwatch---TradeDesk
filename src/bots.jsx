@@ -41,7 +41,12 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
   const { signedIn, getToken } = auth;
   const load = useCallback(async (op = "status") => {
     if (op !== "status") setBusy(op);
-    try { setData(await callPaper(op, getToken)); setError(null); return true; }
+    try {
+      const next = await callPaper(op, getToken);
+      setData(next); setError(null);
+      if (op === "check") notify?.(`${next.broker ? "Alpaca is connected. " : ""}${next.checked || "Check finished."}`, "ok");
+      return true;
+    }
     catch (e) { if (op === "status") setError(e.message); else notify?.(e.message, "err"); return false; }
     finally { setBusy(""); }
     // eslint-disable-next-line react-hooks/exhaustive-deps

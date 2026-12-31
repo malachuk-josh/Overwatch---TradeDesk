@@ -396,7 +396,11 @@ export default async function handler(req, res) {
       }
       if (op === "pause") await redisCmd(["SET", PAUSE, "1"]);
       if (op === "resume") await redisCmd(["DEL", PAUSE]);
-      if (op === "check") { const result = await check(); if (result.failed) return json(res, 502, { error: result.message }); }
+      if (op === "check") {
+        const result = await check();
+        if (result.failed) return json(res, 502, { error: result.message });
+        return json(res, 200, { data: { ...(await status(req, uid)), checked: result.message } });
+      }
       if (op === "reset") {
         const done = await withLock(async () => {
           const state = await loadState();

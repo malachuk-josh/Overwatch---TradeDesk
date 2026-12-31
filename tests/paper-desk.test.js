@@ -324,6 +324,15 @@ describe("the paper desk", () => {
     expect([...store.keys()].some((k) => k.startsWith("overwatch:paper:past:"))).toBe(true);
   });
 
+  it("tells the owner what a check found, even when there was nothing to do", async () => {
+    isOpen = false; at("23:53");
+    const { data } = await post("check");
+    expect(data.checked).toBe("The market is closed.");
+    expect(data.checkedAt).toBeTruthy();
+    expect(data.rows).toHaveLength(7);
+    expect((await post("status")).data.checked).toBeUndefined();
+  });
+
   it("says so when the keys are missing or refused", async () => {
     delete process.env.ALPACA_PAPER_KEY; at("10:05");
     expect(jsonBody(await tick()).data.message).toMatch(/Waiting for the Alpaca/);
