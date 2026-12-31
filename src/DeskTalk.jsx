@@ -24,6 +24,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Mic from "lucide-react/dist/esm/icons/mic.mjs";
+import Activity from "lucide-react/dist/esm/icons/activity.mjs";
 import MicOff from "lucide-react/dist/esm/icons/mic-off.mjs";
 import Square from "lucide-react/dist/esm/icons/square.mjs";
 import Send from "lucide-react/dist/esm/icons/send.mjs";
@@ -31,7 +32,6 @@ import X from "lucide-react/dist/esm/icons/x.mjs";
 import Keyboard from "lucide-react/dist/esm/icons/keyboard.mjs";
 import ChevronDown from "lucide-react/dist/esm/icons/chevron-down.mjs";
 import RotateCcw from "lucide-react/dist/esm/icons/rotate-ccw.mjs";
-import AudioLines from "lucide-react/dist/esm/icons/audio-lines.mjs";
 import { PERSONAS } from "./personas.js";
 import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
@@ -46,8 +46,8 @@ const FILLER_COUNT = 4;
 // If the first words aren't back this quickly, the lead says "Mm." so there's no dead air.
 const FILLER_DELAY_MS = 250;
 // Hands-free lets go of the mic after this long with nobody talking (and stops streaming to a paid
-// listening service).
-const HANDS_FREE_IDLE_MS = 3 * 60 * 1000;
+// listening service). Long on a computer, where you leave it running and work in other apps.
+const HANDS_FREE_IDLE_MS = (globalThis.matchMedia?.("(pointer:fine)").matches ? 60 : 3) * 60 * 1000;
 // On the device's recognition, hands-free reopens the mic this long after a lead stops talking, so
 // the tail of their voice isn't heard as you.
 const REOPEN_DELAY_MS = 300;
@@ -301,7 +301,15 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     pendingHandoff.current = null;
     setStatus("idle");
   }, [stopListening]);
-  useEffect(() => () => hush(), [hush]);
+  useEffect(() => {
+    // Switching apps or tabs doesn't end hands-free. Leaving the page does, so the browser asks first.
+    const ask = (e) => autoListen.current && HANDS_FREE_IDLE_MS > 2e5 && e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      hush();
+    };
+  }, [hush]);
 
   useEffect(() => {
     const el = transcriptRef.current;
@@ -439,7 +447,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     sendRef.current(q.text, lead, q.from);
   }, [lead]);
 
-  // Hands-free goes quiet after a few minutes with nobody talking. The clock restarts on your words
+  // Hands-free goes quiet after a while with nobody talking. The clock restarts on your words
   // and keeps running while the mic reopens between turns. Walkie-talkie needs none: each turn
   // closes the mic.
   function clearIdle() {
@@ -459,7 +467,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       autoListen.current = false;
       stopListening();
       setStatus("idle");
-      setHint("Hands-free stopped after a few quiet minutes. Tap the mic to pick it back up.");
+      setHint("Hands-free stopped: nobody was talking. Tap the mic to pick it back up.");
     };
     idleTimer.current = setTimeout(check, HANDS_FREE_IDLE_MS);
   }
@@ -516,8 +524,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         if (levelRef.current) levelRef.current.value = n;
       },
       onMic: setMicName,
-      onError: (message) => {
-        if (!current()) return;
+      onError: (message, dropped) => {
+        // Hands-free reconnects by itself once the drop closes the listener.
+        if (!current() || (dropped && continuous)) return;
         setError(message);
         // A mic that failed shouldn't keep trying to reopen.
         autoListen.current = false;
@@ -807,7 +816,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       ) : (
         <div className="talk-panel" role="region" aria-label="Talk to the desk">
           <div className="talk-head">
-            <AudioLines size={16} className="talk-head-icon" />
+            <Mic size={16} className="talk-head-icon" />
             <span className="disp talk-title">TALK TO THE DESK</span>
             <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setView("bar")} aria-label="Minimize the conversation" title="Minimize (Esc)"><ChevronDown size={16} /></button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={end} aria-label="End conversation"><X size={15} /></button>
@@ -884,7 +893,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                       <Mic size={14} /> Walkie-talkie
                     </button>
                     <button type="button" role="radio" aria-checked={handsFree} className={handsFree ? "on" : ""} onClick={() => chooseMode("handsfree")}>
-                      <AudioLines size={14} /> Hands-free
+                      <Activity size={14} /> Hands-free
                     </button>
                   </div>
                   <div className="talk-mode-note">{modeNote}</div>
@@ -952,7 +961,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
 function VoiceCheck({ rows, onTest }) {
   return (
     <div className="talk-check" role="region" aria-label="Voice check">
-      <button type="button" className="btn btn-sm" onClick={onTest}><AudioLines size={13} /> Test voice</button>
+      <button type="button" className="btn btn-sm" onClick={onTest}><Mic size={13} /> Test voice</button>
       <div className="talk-check-note">You should hear a chime, then the lead speak. Screenshot this panel if either is missing.</div>
       <dl>
         {rows.map(([k, v]) => (
