@@ -9,7 +9,7 @@
 // fit comes back to the model as a tool error it can recover from, instead of a silent no-op.
 
 export const VIEWS = Object.freeze({
-  today: "Today — the home screen: the call, key levels, next event, alerts, Jack's briefing",
+  today: "Today — the phone app's home screen (not on a computer): the call, key levels, next event, alerts, Jack's briefing",
   pulse: "Market Pulse — the board, breadth, sector rotation, sentiment",
   news: "News Intel — the wire",
   calendar: "Calendar — economic events and earnings",
@@ -111,6 +111,7 @@ export function runDeskTool(name, input, { context, lead, handoff }) {
     case "open_view": {
       const view = str(args.view, 40);
       if (!Object.hasOwn(VIEWS, view)) return fail(`Unknown view "${view}". Use one of: ${Object.keys(VIEWS).join(", ")}.`);
+      if (view === "today" && context?.nav?.today === false) return fail("Today is only in the phone app. On a computer, open pulse for the board or lab-thesis for the call.");
       return done({ action: "view", view }, `Opened ${VIEWS[view].split(" — ")[0]}.`);
     }
     case "set_instrument": {

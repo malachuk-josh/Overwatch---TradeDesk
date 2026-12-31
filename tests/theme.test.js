@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pickSettings } from "../api/user/settings.js";
-import { THEMES, layoutTheme, savedTheme, saveTheme, themeClass } from "../src/theme.js";
+import { DEFAULT_THEME, THEMES, savedTheme, saveTheme, themeClass } from "../src/theme.js";
 
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 const store = (o = {}) => ({ getItem: (k) => o[k] ?? null, setItem: (k, v) => { o[k] = v; } });
@@ -11,14 +11,12 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - 
 describe("themes", () => {
   it("keeps a choice saved before there were three", () => {
     expect(savedTheme(store())).toBe("");
+    expect(DEFAULT_THEME).toBe("graphite");
     expect(savedTheme(store({ "overwatch:light": "1" }))).toBe("light");
     expect(savedTheme(store({ "overwatch:light": "0" }))).toBe("dark");
     const s = store({ "overwatch:light": "1" });
     saveTheme(s, "graphite");
     expect(savedTheme(s)).toBe("graphite");
-    expect(layoutTheme({ lightMode: true })).toBe("light");
-    expect(layoutTheme({ theme: "graphite", lightMode: true })).toBe("graphite");
-    expect(layoutTheme({ theme: "neon" })).toBe("");
   });
 
   it("saves the theme to the account, and only a real one", () => {

@@ -81,7 +81,8 @@ import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
-import { THEMES, isTheme, layoutTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
+import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
+import { PHONE_MAX, TAB_IDS, saveSplit, savedSplit, shownTab, tabsFor } from "./layout.js";
 
 /* ================================================================
    OVERWATCH // DAILY BIAS DESK
@@ -501,9 +502,8 @@ const accountSettingsKey = (userId) => `${SETTINGS_KEY}:${userId || "signed-out"
 const accountArchiveKey = (userId) => `${ARCHIVE_KEY}:${userId || "signed-out"}`;
 const TAB_KEY = "overwatch:tab";
 // Valid tab ids — layout restore is validated against these so a stale/bad id can't blank the view.
-const LAYOUT_TAB_IDS = ["today", "archives", "pulse", "news", "calendar", "thesis"];
-const safeTab = (id, fallback = "today") => (LAYOUT_TAB_IDS.includes(id) ? id : fallback);
-// The first open of each day lands on Today; after that a refresh keeps the view you were on.
+const safeTab = (id, fallback = "today") => (TAB_IDS.includes(id) ? id : fallback);
+// On a phone the first open of each day lands on Today; after that a refresh keeps the view you were on.
 const TAB_DAY_KEY = "overwatch:tab:day";
 const FIRST_OPEN_TODAY = (() => {
   try {
@@ -7094,7 +7094,13 @@ const IDLE = { status: "idle", data: null, error: null, at: null };
 
 export default function Overwatch() {
   // Active tab — restored from storage so a refresh keeps the view you were on.
-  const [tab, setTab] = useState(() => { try { return FIRST_OPEN_TODAY ? "today" : safeTab(localStorage.getItem(TAB_KEY)); } catch { return "today"; } });
+  const [winW, setWinW] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
+  const phone = winW <= PHONE_MAX;
+  const [pickedTab, setTab] = useState(() => { try { return FIRST_OPEN_TODAY && phone ? "today" : safeTab(localStorage.getItem(TAB_KEY)); } catch { return "today"; } });
+  // Split view: the right-pane tab id (null = single-tab mode).
+  const [splitTab, setSplitTab] = useState(() => { try { return savedSplit(localStorage, pickedTab); } catch { return "news"; } });
+  // Today is the phone's home screen only, so a computer shows another tab in its place.
+  const tab = shownTab(pickedTab, splitTab, phone);
   // Scroll is a document-level value, so it used to survive tab switches — land on News from the
   // bottom of Market Pulse and you arrived mid-wire with the controls above the fold. Reset to the
   // top on every primary-tab change; skip the very first run so a reload keeps the browser's own
@@ -7104,10 +7110,7 @@ export default function Overwatch() {
     if (!scrolledOnce.current) { scrolledOnce.current = true; return; }
     try { window.scrollTo(0, 0); } catch { /* ignore */ }
   }, [tab]);
-  // Split view: the right-pane tab id (null = single-tab mode). Restored from storage.
-  const [splitTab, setSplitTab] = useState(() => { try { return localStorage.getItem("overwatch:split") || null; } catch { return null; } });
-  const [winW, setWinW] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
-  const ptr = usePullToRefresh(winW <= 760);
+  const ptr = usePullToRefresh(phone);
 
   const [watchlist, setWatchlist] = useState(DEFAULT_WATCHLIST);
   const [instrument, setInstrument] = useState(DEFAULT_THESIS_INSTRUMENT);
@@ -7138,21 +7141,8 @@ export default function Overwatch() {
   // Signed-out visitors get a one-line invitation to the promo; dismissing it sticks on this device.
   const [promoHintOff, setPromoHintOff] = usePersistentState("overwatch:promo:dismissed", false);
   const [storageReady, setStorageReady] = useState(false);
-  // Theme defaults to dark, except a first-ever visit on a touch device — phone OR tablet/iPad (no
-  // saved preference yet) — defaults to light for better readability outdoors / on the go. Touch is
-  // detected by maxTouchPoints / pointer:coarse so it catches iPads at any orientation (they can be
-  // 768–1366px wide), with a width fallback for small screens. Once anyone picks a theme,
-  // that explicit choice is saved and always wins here, on any device, from then on.
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = savedTheme(localStorage);
-      if (saved) return saved;
-      if (typeof window === "undefined") return "dark";
-      const touch = (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0)
-        || (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
-      return touch || window.innerWidth <= 1024 ? "light" : "dark";
-    } catch { return "dark"; }
-  });
+  // A first visit gets the default theme on every device; once anyone picks one, this device keeps it.
+  const [theme, setTheme] = useState(() => { try { return savedTheme(localStorage) || DEFAULT_THEME; } catch { return DEFAULT_THEME; } });
   const lightMode = theme === "light"; // TradingView's widgets only know light and dark
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
 
@@ -7163,8 +7153,8 @@ export default function Overwatch() {
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
-  useEffect(() => { try { splitTab ? localStorage.setItem("overwatch:split", splitTab) : localStorage.removeItem("overwatch:split"); } catch {} }, [splitTab]);
-  useEffect(() => { try { localStorage.setItem(TAB_KEY, tab); } catch {} }, [tab]);
+  useEffect(() => { try { saveSplit(localStorage, splitTab); } catch {} }, [splitTab]);
+  useEffect(() => { try { localStorage.setItem(TAB_KEY, pickedTab); } catch {} }, [pickedTab]);
 
   // Split view is offered on desktop widths only; the right pane shows a second tab beside the main one.
   const splitEligible = winW >= 1024;
@@ -7177,7 +7167,7 @@ export default function Overwatch() {
       setLastSplitTab(splitTab);
       setSplitTab(null);
     } else {
-      const restore = lastSplitTab && lastSplitTab !== tab ? lastSplitTab : (tab === "news" ? "pulse" : "news");
+      const restore = tabsFor(false).includes(lastSplitTab) && lastSplitTab !== tab ? lastSplitTab : (tab === "news" ? "pulse" : "news");
       setSplitTab(restore);
     }
   };
@@ -7217,22 +7207,9 @@ export default function Overwatch() {
   const authStateRef = useRef({ signedIn: auth.signedIn, userId: auth.userId });
   authStateRef.current = { signedIn: auth.signedIn, userId: auth.userId };
 
-  // Apply a persisted layout block (active tab, split pane, theme). Used only for the LOCAL settings
-  // blob on first load — tab/splitTab/theme already restore instantly from their own local-storage
-  // keys (TAB_KEY, "overwatch:split", "overwatch:theme") read synchronously in useState above, so this
-  // just keeps them in sync with the rest of that same local snapshot.
-  const applyLayout = useCallback((layout) => {
-    if (!layout || typeof layout !== "object") return;
-    if (typeof layout.tab === "string" && !FIRST_OPEN_TODAY) setTab(safeTab(layout.tab));
-    if (layout.splitTab === null || layout.splitTab === undefined) { /* leave as-is if omitted */ }
-    if (typeof layout.splitTab === "string" && LAYOUT_TAB_IDS.includes(layout.splitTab)) setSplitTab(layout.splitTab);
-    if (layout.splitTab === null) setSplitTab(null);
-    if (layoutTheme(layout)) setTheme(layoutTheme(layout));
-  }, []);
-
   // Apply a settings blob (from the cloud) through the state setters. Deliberately does NOT touch
-  // layout (tab/splitTab/theme): those are per-device UI state that already restores instantly
-  // from local storage on every load. The cloud round trip is debounced and only starts saving after
+  // layout (tab/splitTab/theme): those are per-device UI state with their own local-storage keys, read
+  // synchronously in useState above. The cloud round trip is debounced and only starts saving after
   // its own hydrate completes, so on a refresh soon after a local-only change (e.g. just turning split
   // view on) the account's copy is still stale — applying it here was overwriting the correct, fresher
   // local state and made split view (and the active tab) revert on refresh. Everything else genuinely
@@ -7306,7 +7283,7 @@ export default function Overwatch() {
       // installs retain the legacy browser keys.
       if (!CLERK_ENABLED) {
         const s = await loadStored(SETTINGS_KEY, null);
-        if (s) { applyLoadedSettings(s); applyLayout(s.layout); }
+        if (s) { applyLoadedSettings(s); }
         const ah = await loadStored(ARCHIVE_KEY, null);
         if (Array.isArray(ah) && ah.length) {
           setArchiveHistory(sanitizeArchive(ah));
@@ -7342,7 +7319,7 @@ export default function Overwatch() {
       (async () => {
         const localSettings = await loadStored(SETTINGS_KEY, null);
         if (cancelled) return;
-        if (localSettings) { applyLoadedSettings(localSettings); applyLayout(localSettings.layout); }
+        if (localSettings) { applyLoadedSettings(localSettings); }
         localSettingsHydrated.current = true;
       })();
       return () => { cancelled = true; };
@@ -7459,8 +7436,8 @@ export default function Overwatch() {
       setRisk("balanced");
       setDeskTools(DEFAULT_DESK_TOOLS);
       setArchiveHistory([]);
+      setViewing(null);
       setTab("today");
-      setSplitTab(null);
     }
     prevUserId.current = auth.userId;
   }, [auth.ready, auth.signedIn, auth.userId]);
@@ -7981,9 +7958,10 @@ export default function Overwatch() {
       const key = e.key;
       if (key === "/") { e.preventDefault(); setPaletteOpen(true); return; }
       if (/^[1-6]$/.test(key)) {
-        const ids = ["today", "pulse", "news", "calendar", "thesis", "archives"];
+        const id = tabsFor(window.innerWidth <= PHONE_MAX)[Number(key) - 1];
+        if (!id) return;
         e.preventDefault();
-        setTab(ids[Number(key) - 1]);
+        setTab(id);
         return;
       }
       if (key === "j" || key === "k") {
@@ -8042,6 +8020,7 @@ export default function Overwatch() {
     const savedTheses = archiveHistory.filter((e) => (!e._type || e._type === "thesis" || e._type === "newsletter") && e._id && (e.headline || e._thesis?.headline)).slice(0, 12);
     return {
       nav: {
+        today: phone, // only phones have the Today screen
         tab,
         instrument,
         instruments: [...THESIS_INSTRUMENTS.map((it) => ({ s: it.symbol, n: it.name })), ...(market.data?.hot || []).filter((h) => canBuildOn(h.symbol) && !THESIS_INSTRUMENT_SYMBOLS.has(h.symbol)).map((h) => ({ s: h.symbol, n: h.name }))],
@@ -8179,7 +8158,7 @@ export default function Overwatch() {
           lean: "auto",
           risk: "balanced",
           deskTools: DEFAULT_DESK_TOOLS,
-          layout: { tab: "today", splitTab: null, theme: "dark" },
+          layout: { tab: "pulse", splitTab: "news", theme: DEFAULT_THEME },
         }, cloudRevisions.current.settings);
         cloudRevisions.current.settings = saved.revision;
       } catch (error) {
@@ -8201,7 +8180,7 @@ export default function Overwatch() {
   const calendarGroupsForBadge = calendarEventGroups(points.data);
   // Nav badges: only what is new since the tab was last open. Pulse and the Lab have nothing that
   // arrives on its own, so they carry no badge.
-  const showing = (id) => tab === id || splitTab === id;
+  const showing = (id) => tab === id || (splitOn && splitTab === id);
   const newsBadge = useUnseen("news", (news.data?.headlines || []).map((h) => h.title).filter(Boolean), showing("news"));
   const calendarBadge = useUnseen("calendar", ["today", "tomorrow", "upcoming"].flatMap((g) => calendarGroupsForBadge[g].map((e) => `${e.date}|${e.event}`)), showing("calendar"));
   // The Library's news is a new letter in Jack's Journal; your own theses aren't news to you.
@@ -8336,7 +8315,7 @@ export default function Overwatch() {
     { id: "calendar", label: "Calendar", short: "Cal", icon: CalendarDays, badge: calendarBadge },
     { id: "thesis", label: "Lab", short: "Lab", icon: FlaskConical, badge: null },
     { id: "archives", label: "Library", short: "Library", icon: History, badge: archiveBadge },
-  ];
+  ].filter((t) => tabsFor(phone).includes(t.id));
 
   // Render a tab's content by id. `nav` navigates the SAME pane this content lives in (setTab for the
   // main/left pane, setSplitTab for the right pane) so cross-tab jumps stay in the window you're in.
