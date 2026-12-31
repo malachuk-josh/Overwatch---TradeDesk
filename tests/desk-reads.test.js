@@ -18,6 +18,7 @@ vi.mock("../api/archive/_shared.js", async (importOriginal) => ({ ...(await impo
 vi.mock("../api/_alpaca.js", async (importOriginal) => ({
   ...(await importOriginal()),
   account: () => ({ key: "k" }), keyNames: () => ({}),
+  heldPrices: vi.fn(async () => ({ SPY_PUT: { last: 1 } })),
   getAccount: vi.fn(async () => ({ equity: "1009512.34" })),
   getHistory: vi.fn(async () => ({ timestamp: [], equity: [], base_value: 1000000 })),
   livePrices: vi.fn(async () => ({ SPY: { last: 722 }, QQQ: { last: 661 } })),

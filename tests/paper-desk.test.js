@@ -47,6 +47,7 @@ function brokerCall(acct, path, init) {
   const url = new URL(path, "https://x");
   const now = new Date().toISOString();
   if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt });
+  if (url.pathname === "/v2/positions") return reply([...orders.values()].filter((o) => o.side === "buy").map((o) => ({ symbol: o.symbol, current_price: String(premium + 1) })));
   if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity: "100000", options_trading_level: level });
   if (url.pathname === "/v2/account/portfolio/history") {
     if (url.searchParams.get("period") === "intraday" && noIntraday) return reply({ message: "invalid period" }, 422);
@@ -73,7 +74,7 @@ function brokerCall(acct, path, init) {
   if (init.method === "DELETE") { const o = orders.get(id); if (o?.status === "new") o.status = "canceled"; return reply(null, 204); }
   return orders.has(id) ? reply(orders.get(id)) : reply({ message: "not found" }, 404);
 }
-let closeAt, noIntraday = false;
+let closeAt, noIntraday = false, quietSince = null;
 const at = (hm) => { vi.setSystemTime(new Date(`2027-01-05T${hm}:00-05:00`)); };
 const tick = async () => {
   const res = response();
@@ -110,7 +111,7 @@ describe("the paper desk", () => {
       const u = new URL(url); urls.push(`${init.method || "GET"} ${u.host}${u.pathname}`);
       if (u.host === "paper-api.alpaca.markets") return brokerCall(brokers[init.headers["APCA-API-KEY-ID"]], u.pathname + u.search, init);
       if (u.host === "data.alpaca.markets") {
-        const t = new Date().toISOString();
+        const t = quietSince || new Date().toISOString();
         const quote = { bp: premium - 0.02, ap: premium, t };
         if (u.pathname.includes("/options/snapshots/")) {
           const side = u.searchParams.get("type") === "put" ? "P" : "C";
@@ -291,6 +292,17 @@ describe("the paper desk", () => {
     const next = (iso, close) => { vi.setSystemTime(new Date(iso)); closeAt = close; };
     const overnight = () => { for (const o of brokers.paper.orders.values()) if (o.status === "new") o.status = "expired"; };
     const enter = async () => { answers.swing = LONG; at("10:05"); await tick(); at("10:20"); await tick(); };
+
+    it("still shows an open trade's profit after the close, when quotes have stopped", async () => {
+      await enter();
+      const swing = async () => { const { data } = await post("status"); return [data.trades.find((t) => t.bot === "swing").openPnl, data.rows.find((r) => r.id === "swing").openPnl]; };
+      const live = await swing();
+      expect(live[0]).toBe(live[1]);
+      expect(live[0]).not.toBe(2000); // the fresh quote wins while there is one
+      quietSince = "2027-01-05T21:00:00Z"; at("18:15");
+      expect(await swing()).toEqual([2000, 2000]);
+      quietSince = null;
+    });
 
     it("asks all five leads, lets Jack decide, and buys about a month out", async () => {
       await enter();

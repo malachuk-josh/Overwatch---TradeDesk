@@ -167,6 +167,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   Option orders last one day, so `protect` rests a new stop each morning. Starting over keeps its open trade.
 - The account balance at the top right of the Bots tab is Alpaca's own figure for the whole account (`op: "account"`, asked every
   10 seconds in market hours), not the bots' standings added up. Its line and change run from the close before the latest session.
+- Quotes stop at the close, so an open trade is then valued at Alpaca's own price for the position (`heldPrices`). The screen never
+  shows a missing price as $0 on a trade.
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
   out (the swing trade goes further). `pickContract` chooses the contract and size. Two bots never hold the same contract, because
   Alpaca refuses a buy while another bot's sell order rests on it.

@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, accountValue, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, accountValue, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -496,7 +496,10 @@ export async function paperFacts(req, uid) {
   const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
   const [worth, ...quotes] = await Promise.all([
     account ? accountNow(account).catch(() => null) : null,
-    ...(account && open.length ? [broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))) : []),
+    ...(account && open.length ? [
+      broker.heldPrices(account), // first, so a fresh quote replaces it
+      broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract)),
+    ].map((p) => p.catch((error) => { console.warn("open trade prices failed:", error?.message); return {}; })) : []),
   ]);
   const prices = Object.assign({}, ...quotes);
   return { account, worth, state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
@@ -513,7 +516,7 @@ async function status(req, uid) {
     profitDays: profitDays(state),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.
-    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt }) => ({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt })),
+    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map((t) => ({ ...t, openPnl: openProfit(t, prices) })).map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, r, reason, note, entryAt, exitAt }) => ({ openPnl, id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt })),
     notes: state.notes.filter((n) => BOTS[n.bot]).slice(-12).reverse(),
     notebooks: Object.keys(BOTS).map((id) => ({ id, entries: readNotebook(state, id) })).filter((n) => n.entries.length),
   };
