@@ -11,6 +11,7 @@ import { PnlCalendar } from "./pnlCalendar.jsx";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push.js";
 
 const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const cash = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
@@ -38,6 +39,42 @@ export const callPaper = async (op, getToken, extra = {}) => {
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error || `The paper desk answered ${res.status}`);
   return body.data;
+};
+
+/** Regular hours for stocks and options, New York time. */
+const marketHours = () => {
+  const et = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+  const m = et.getHours() * 60 + et.getMinutes();
+  return et.getDay() % 6 !== 0 && m >= 570 && m < 976;
+};
+
+/** What the account is worth right now, with its latest session as a line. Green when it's up, red when it's down. */
+const AccountValue = ({ first, getToken }) => {
+  const [acct, setAcct] = useState(first);
+  useEffect(() => { if (first) setAcct(first); }, [first]);
+  useEffect(() => {
+    let last = Date.now(), asking = false;
+    const id = setInterval(async () => {
+      if (asking || document.visibilityState !== "visible" || Date.now() - last < (marketHours() ? 9_500 : 59_500)) return;
+      asking = true; last = Date.now();
+      try { const next = (await callPaper("account", getToken)).account; if (next) setAcct(next); } catch { /* keep the last value */ }
+      asking = false;
+    }, 2_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!acct) return null;
+  const { value, change, changePct, day, line } = acct;
+  const low = Math.min(...line), span = Math.max(...line) - low;
+  const points = line.map((v, i) => `${((i / (line.length - 1)) * 116 + 2).toFixed(1)},${(span ? 26 - ((v - low) / span) * 24 : 14).toFixed(1)}`).join(" ");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  return (
+    <div className={`bots-acct ${tone(change)}`} aria-label="Account balance">
+      <b>${cash(value)}</b>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline points={points} /></svg>
+      <span>{change ? (change < 0 ? "−" : "+") : ""}${cash(Math.abs(change))} ({pct(changePct)}) {!day || day === today ? "today" : shortDay(day)}</span>
+    </div>
+  );
 };
 
 /** The notifications switch. It is per device: turning it on here doesn't touch your other ones. */
@@ -88,7 +125,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     return () => clearInterval(id);
   }, [signedIn, load]);
 
-  if (!signedIn) return <section className="card bots-pad"><h3>Bots</h3><p>Sign in to see the desk leads trade against each other with paper money.</p>{signIn}</section>;
+  if (!signedIn) return <section className="card bots-pad"><h3>Bots</h3><p>Sign in to see the desk's bots trade paper money.</p>{signIn}</section>;
   if (!data) return <section className="card bots-pad"><p role="status">{error || "Loading the paper desk…"}</p>{error && <button className="btn btn-sm" onClick={() => load()}>Try again</button>}</section>;
 
   const { setup, rows, trades, today, rules, notes, owner, notebooks = [] } = data;
@@ -128,12 +165,10 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
     <div className="bots">
       <section className="card bots-pad">
         <div className="bots-head">
-          <div>
-            <h3>Forward test</h3>
-            <p>{data.checkedAt ? `Each bot started ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Each bot starts"} with ${rules.bankroll.toLocaleString("en-US")} of paper money, only buys SPY and QQQ options, and risks about {rules.riskPct}% a trade.{" "}
-              {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
-          </div>
-          {data.paused && <span className="chip">PAUSED</span>}
+          <h3>Forward test {data.paused && <span className="chip">PAUSED</span>}</h3>
+          <AccountValue first={data.account} getToken={getToken} />
+          <p>{data.checkedAt ? `Running since ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. ` : ""}The bots trade paper money, only buy SPY and QQQ options, and risk about {rules.riskPct}% a trade.{" "}
+            {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
         </div>
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}
         {owner && missing.map((m) => <p key={m} className="bots-warn">{m}</p>)}

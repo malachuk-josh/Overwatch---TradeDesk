@@ -107,8 +107,8 @@ const decisionView = (id, d) => ({
   ...(d.views ? { views: d.views.map((v) => ({ lead: BOTS[v.id]?.name, view: v.view, symbol: v.symbol, conviction: v.conviction, case: v.case })) } : {}),
 });
 
-/** One section of the forward test. `facts` is { state, prices, owner, today } from api/paper.js. */
-export async function paperSection({ section: what, bot, day, status }, { state, prices, owner, today }) {
+/** One section of the forward test. `facts` is { state, prices, owner, today, worth } from api/paper.js. */
+export async function paperSection({ section: what, bot, day, status }, { state, prices, owner, today, worth }) {
   const mine = (id) => BOTS[id] && (!bot || id === bot);
   const decisions = (d) => Object.entries(state.days[d] || {}).filter(([id, x]) => mine(id) && x && typeof x === "object").map(([id, x]) => decisionView(id, x));
   const trades = state.trades.filter((t) => mine(t.bot));
@@ -118,6 +118,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
       const days = Object.entries(profitDays(state)).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 20);
       return {
         today, lastCheck: time(state.checkedAt), startedOn: time(state.startedAt), paused: state.paused, problem: state.error || null,
+        ...(worth ? { accountValueNow: worth.value, accountChange: worth.change, accountChangePct: worth.changePct, accountChangeOn: worth.day } : {}),
         startingMoneyEach: RULES.bankroll, holdingSpyInsteadPct: board.spyPct,
         standings: board.rows.map((r, i) => ({ place: i + 1, bot: r.name, totalProfit: r.pnl, ofWhichOpen: r.openPnl, returnPct: r.returnPct, closedTrades: r.closed, hasOpenTrade: r.open, winRatePct: r.winRate, averageR: r.avgR, worstDrawdownPct: r.drawdownPct })),
         openTrades: trades.filter(isOpen).map((t) => tradeView(t, prices)),

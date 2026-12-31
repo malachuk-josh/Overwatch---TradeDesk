@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, accountValue, applyOrders, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, standings, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -476,21 +476,36 @@ const isOwner = async (req, uid) => {
   return Boolean(email) && (await authUserEmail(req)) === email;
 };
 
+// Every open screen asks every few seconds, so an answer is shared for a moment. The line moves slower.
+let seenAccount = { at: 0 }, seenHistory = { at: 0 };
+async function accountNow(account) {
+  const now = Date.now();
+  if (!(now - seenAccount.at < 5_000)) seenAccount = { at: now, data: broker.getAccount(account) };
+  if (!(now - seenHistory.at < 60_000)) seenHistory = { at: now, data: broker.getHistory(account) };
+  const [info, history] = await Promise.all([
+    seenAccount.data.catch((error) => { seenAccount = { at: 0 }; throw error; }),
+    seenHistory.data.catch((error) => { seenHistory = { at: 0 }; console.warn("account history failed:", error?.message); return null; }),
+  ]);
+  return accountValue(info, history, (t) => btEt(t).day);
+}
+
 /** The forward test's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
 export async function paperFacts(req, uid) {
   const account = broker.account();
   const state = await loadState();
   const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
-  const prices = account && open.length
-    ? Object.assign({}, ...(await Promise.all([broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))))))
-    : {};
-  return { account, state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
+  const [worth, ...quotes] = await Promise.all([
+    account ? accountNow(account).catch(() => null) : null,
+    ...(account && open.length ? [broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))) : []),
+  ]);
+  const prices = Object.assign({}, ...quotes);
+  return { account, worth, state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
 }
 
 async function status(req, uid) {
-  const { account, state, prices, today, owner } = await paperFacts(req, uid);
+  const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
   return {
-    owner,
+    owner, account: worth,
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
@@ -522,9 +537,13 @@ export default async function handler(req, res) {
     const uid = await authUserId(req);
     if (!uid) return json(res, 401, { error: "Sign in to see the paper desk" });
     const op = req.body?.op;
-    if (!["status", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
-    const scope = ["status", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
+    if (!["status", "account", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
+    const scope = op === "account" ? "account" : ["status", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
     if (!(await consumeRateLimit(req, res, { scope: `paper-${scope}`, identity: uid, limit: scope === "write" ? 10 : 60 }))) return json(res, 429, { error: "Too many requests" });
+    if (op === "account") {
+      const account = broker.account();
+      return json(res, 200, { data: { account: account ? await accountNow(account) : null } });
+    }
     if (op === "alerts") {
       const owner = await isOwner(req, uid);
       return json(res, 200, { data: { owner, alerts: owner ? await readAlerts() : [] } });

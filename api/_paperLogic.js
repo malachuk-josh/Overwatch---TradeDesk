@@ -46,6 +46,24 @@ export const isOpen = (t) => ["submitting", "open", "closing"].includes(t.status
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 const closedOf = (state, bot) => state.trades.filter((t) => t.status === "closed" && (!bot || t.bot === bot));
+/**
+ * What the account is worth now, how far that is from the close before its latest session, and the line
+ * between the two: { value, change, changePct, day, line }. `info` and `history` are Alpaca's own records.
+ */
+export function accountValue(info, history, dayOf) {
+  const value = Number(info?.equity);
+  if (!(value > 0)) return null;
+  const seen = (history?.equity || []).map((v, i) => ({ v: Number(v), t: history.timestamp?.[i] })).filter((p) => p.v > 0);
+  // A new account has no earlier close, so its first value stands in.
+  const base = [history?.base_value, seen[0]?.v, info.last_equity].map(Number).find((v) => v > 0) || value;
+  const every = Math.ceil(seen.length / 60);
+  return {
+    value: round(value), change: round(value - base), changePct: round((value / base - 1) * 100),
+    day: seen.length ? dayOf(seen.at(-1).t) : null,
+    line: [base, ...seen.filter((_, i) => i % every === 0).map((p) => p.v), value].map(round),
+  };
+}
+
 export const equityOf = (state, bot) => RULES.bankroll + closedOf(state, bot).reduce((s, t) => s + t.pnl, 0);
 /** The day a trade closed. Market hours fall on the same date in New York and UTC. */
 export const closeDay = (t) => (t.exitAt || t.day).slice(0, 10);

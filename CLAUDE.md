@@ -165,6 +165,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give a
   view, then Jack decides. With a trade on, he holds or closes it. It buys options 28 to 45 days out and holds for up to 14 days.
   Option orders last one day, so `protect` rests a new stop each morning. Starting over keeps its open trade.
+- The account balance at the top right of the Bots tab is Alpaca's own figure for the whole account (`op: "account"`, asked every
+  10 seconds in market hours), not the bots' standings added up. Its line and change run from the close before the latest session.
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
   out (the swing trade goes further). `pickContract` chooses the contract and size. Two bots never hold the same contract, because
   Alpaca refuses a buy while another bot's sell order rests on it.
