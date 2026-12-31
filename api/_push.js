@@ -64,7 +64,7 @@ export async function send(messages, only = null) {
 
 /* --------------------------------- what to say --------------------------------- */
 
-const ENDED = { target: "Hit its target", stop: "Hit its stop", floor: "Lost half its value", time: "Sold before the close" };
+const ENDED = { target: "Hit its target", stop: "Hit its stop", floor: "Lost half its value", time: "Sold before the close", desk: "The desk closed it", held: "Held as long as the rules allow" };
 const stage = (t) => (t.status === "closed" ? "closed" : ["open", "closing"].includes(t.status) ? "open" : null);
 const contract = (t) => `${t.qty} ${t.symbol} ${t.strike} ${t.side === "long" ? "call" : "put"}${t.qty === 1 ? "" : "s"}`;
 const usd = (v) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
@@ -76,7 +76,7 @@ export function tradeNews(state) {
     const now = stage(t);
     if (!now || t.told === now) continue;
     t.told = now;
-    if (!state.telling) continue; // the first time through, what's already there is not news
+    if (!state.telling || !BOTS[t.bot]) continue; // the first time through, what's already there is not news
     const name = BOTS[t.bot].name;
     news.push(now === "open"
       ? { title: `${name} bought ${contract(t)}`, body: `At ${t.entry.toFixed(2)}. ${t.symbol} target ${t.target.toFixed(2)}, stop ${t.stop.toFixed(2)}. Paper trade.`, tag: `${t.id}-open` }

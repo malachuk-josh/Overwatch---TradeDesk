@@ -1,6 +1,7 @@
 // The paper desk's rules, with no I/O: who trades, how big, what gets refused, and how results add up.
 // Bots only buy options on SPY and QQQ: a call when they expect a rise, a put when they expect a fall.
 // So the most a trade can lose is the premium paid for it.
+// Every trade is flat by the close except the Desk Swing Trader's, which can be held for days.
 // Changing anything here changes the experiment, so start the record over when you do.
 
 export const BOTS = Object.freeze({
@@ -10,7 +11,7 @@ export const BOTS = Object.freeze({
   mike: { name: "Cousin Mike", kind: "lead", maxPerDay: 1 },
   ptj: { name: "Coach Paul", kind: "lead", maxPerDay: 1 },
   connors: { name: "Professor Lou", kind: "lead", maxPerDay: 1 },
-  coin: { name: "Coin flip", kind: "control", maxPerDay: 1 },
+  swing: { name: "Desk Swing Trader", kind: "desk", maxPerDay: 1 }, // all five leads weigh in, Jack decides
 });
 
 export const RULES = Object.freeze({
@@ -31,6 +32,13 @@ export const RULES = Object.freeze({
   notebookLength: 1200,   // characters in one day's notebook entry
   notebookDays: 5,        // entries a lead keeps; a new day's pushes out the oldest
   enoughTrades: 50,       // fewer closed trades than this is too early to judge
+  swing: Object.freeze({
+    daysOut: [28, 45],    // calendar days to expiry, so time decay stays slow while it's held
+    holdDays: 14,         // calendar days; sold at the first check after that
+    minStopPct: 0.75, maxStopPct: 5,
+    until: 14 * 60,       // minutes after midnight ET: the desk meets after the leads' own trades, before this
+    minViews: 3,          // fewer leads than this answering is not a desk view
+  }),
 });
 
 export const emptyState = (now = Date.now()) => ({ telling: true, version: 1, startedAt: now, checkedAt: null, paused: false, spy: null, days: {}, trades: [], notes: [] });
@@ -40,7 +48,10 @@ const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 const closedOf = (state, bot) => state.trades.filter((t) => t.status === "closed" && (!bot || t.bot === bot));
 export const equityOf = (state, bot) => RULES.bankroll + closedOf(state, bot).reduce((s, t) => s + t.pnl, 0);
-const pnlOn = (state, day, bot) => closedOf(state, bot).filter((t) => t.day === day).reduce((s, t) => s + t.pnl, 0);
+/** The day a trade closed. Market hours fall on the same date in New York and UTC. */
+export const closeDay = (t) => (t.exitAt || t.day).slice(0, 10);
+export const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+const pnlOn = (state, day, bot) => closedOf(state, bot).filter((t) => closeDay(t) === day).reduce((s, t) => s + t.pnl, 0);
 
 /** Why this bot may not open a trade now, or null when it may. */
 export function blocked(state, bot, day) {
@@ -55,7 +66,7 @@ export function blocked(state, bot, day) {
 }
 
 /** Check a plan { side, symbol, stop, target } against the live price of SPY or QQQ. Null when it's sound. */
-export function planProblem(plan, price) {
+export function planProblem(plan, price, { minStopPct, maxStopPct } = RULES) {
   const long = plan.side === "long";
   if (!long && plan.side !== "short") return "no direction given";
   if (!RULES.symbols.includes(plan.symbol)) return "not a symbol the desk trades";
@@ -65,8 +76,8 @@ export function planProblem(plan, price) {
   if (!(risk > 0)) return "the stop is on the wrong side of the price";
   if (!(reward > 0)) return "the target is on the wrong side of the price";
   const stopPct = (risk / price.last) * 100;
-  if (stopPct < RULES.minStopPct) return `the stop is too tight (${round(stopPct)}%)`;
-  if (stopPct > RULES.maxStopPct) return `the stop is too wide (${round(stopPct)}%)`;
+  if (stopPct < minStopPct) return `the stop is too tight (${round(stopPct)}%)`;
+  if (stopPct > maxStopPct) return `the stop is too wide (${round(stopPct)}%)`;
   if (reward / risk < RULES.minReward * 0.95) return `the reward is smaller than the risk (${round(reward / risk)} to 1)`;
   if (reward / risk > RULES.maxReward) return `the target is unrealistic for the stop (${round(reward / risk)} to 1)`;
   return null;
@@ -93,7 +104,9 @@ export function exitReason(trade, price, quote) {
   const dir = trade.side === "long" ? 1 : -1;
   if (price && (price.last - trade.target) * dir >= 0) return "target";
   if (price && (price.last - trade.stop) * dir <= 0) return "stop";
-  if (!trade.resting && quote && quote.bid <= trade.floor) return "stop"; // the broker isn't holding a stop
+  // The broker isn't holding a stop. A swing trade is also checked at the open, when a wide quote means little.
+  const fair = !trade.swing || (quote && (quote.ask - quote.bid) / quote.last <= 0.2);
+  if (!trade.resting && fair && quote && quote.bid <= trade.floor) return "stop";
   return null;
 }
 
@@ -118,8 +131,8 @@ export function hourBars(half, etOf, nowSec) {
 const DONE = new Set(["filled", "canceled", "expired", "rejected", "replaced", "done_for_day"]);
 export const orderDone = (o) => DONE.has(o?.status);
 
-/** Update a trade from its broker orders: the entry, the resting stop, and any closing orders. */
-export function applyOrders(trade, entry, stop = null, closes = []) {
+/** Update a trade from its broker orders: the entry, the resting stop, closing orders, and earlier days' stops. */
+export function applyOrders(trade, entry, stop = null, closes = [], oldStops = []) {
   const filled = Number(entry.filled_qty) || 0;
   if (!filled) {
     if (orderDone(entry)) { trade.status = "void"; trade.note = `the entry was ${entry.status}`; }
@@ -131,7 +144,7 @@ export function applyOrders(trade, entry, stop = null, closes = []) {
   trade.entryAt = entry.filled_at || trade.entryAt || null;
   if (trade.status === "submitting") trade.status = "open";
   trade.resting = Boolean(stop) && !orderDone(stop);
-  const exits = [stop, ...closes].filter(Boolean).filter((o) => Number(o.filled_qty) > 0);
+  const exits = [stop, ...oldStops, ...closes].filter(Boolean).filter((o) => Number(o.filled_qty) > 0);
   const out = exits.reduce((s, o) => s + Number(o.filled_qty), 0);
   trade.left = Math.max(0, filled - out);
   if (out >= filled) {
@@ -151,7 +164,7 @@ export function applyOrders(trade, entry, stop = null, closes = []) {
 /** Add a lead's entry for the day. Only the last few days are kept. An empty entry changes nothing. */
 export function writeNotebook(state, bot, day, text) {
   const clean = typeof text === "string" ? text.trim().slice(0, RULES.notebookLength) : "";
-  if (!clean || BOTS[bot]?.kind !== "lead") return;
+  if (!clean || !["lead", "desk"].includes(BOTS[bot]?.kind)) return;
   state.notebooks ||= {};
   state.notebooks[bot] = [...(state.notebooks[bot] || []).filter((n) => n.day !== day), { day, text: clean }].slice(-RULES.notebookDays);
 }
@@ -162,7 +175,7 @@ const tally = (list) => {
   const rs = list.map((t) => t.r).filter(Number.isFinite);
   return { trades: list.length, won: list.filter((t) => t.pnl > 0).length, averageR: rs.length ? round(rs.reduce((a, b) => a + b, 0) / rs.length) : null };
 };
-const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold at the end of the day" };
+const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold at the end of the day", desk: "the desk closed it", held: "reached the longest it may be held" };
 
 /**
  * What a lead is shown of its own past before it decides, or null when there's nothing yet. Only its own

@@ -95,7 +95,7 @@ Keep new setup controls inside the builder and summarise them in the bar.
 
 ### Bots: the paper trading contest (`/api/paper`)
 
-The five desk leads, the VIX Range scalper and a coin flip each trade $100,000 of fake money at Alpaca,
+The five desk leads, the VIX Range scalper and the Desk Swing Trader each trade $100,000 of fake money at Alpaca,
 shown in the Lab's Bots tab (`src/bots.jsx`). Vercel Schedules calls `GET /api/paper` every 15 minutes
 in market hours (`schedules` in `vercel.json`, with `CRON_SECRET`; runs can start 15 minutes late on
 Hobby). A run settles open trades, closes what's out of time, then takes new ones.
@@ -106,13 +106,16 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   start the record over from the Bots tab afterwards.
 - Before deciding, each lead is shown its own past trades and refusals (`ownRecord`), never another bot's
   results or the standings. It also keeps a notebook (`writeNotebook`): one entry per trading day, the last
-  five days kept, read before each decision; starting over clears them. The scalper and the coin flip don't learn.
+  five days kept, read before each decision; starting over clears them. The scalper doesn't learn.
 - `GET /api/paper?op=recap&edition=premarket|wrap` (with `ARCHIVE_INGEST_SECRET`) returns the newsletters'
   paper trading section (`api/_paperRecap.js`). The scheduled writers paste its `html` in unchanged.
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never
-  repeated. Trades are flat 40 minutes before the close.
+  repeated. Trades are flat 40 minutes before the close, except the swing trade.
+- The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give a
+  view, then Jack decides. With a trade on, he holds or closes it. It buys options 28 to 45 days out and holds for up to 14 days.
+  Option orders last one day, so `protect` rests a new stop each morning. Starting over keeps its open trade.
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
-  out. `pickContract` chooses the contract and size. Two bots never hold the same contract, because
+  out (the swing trade goes further). `pickContract` chooses the contract and size. Two bots never hold the same contract, because
   Alpaca refuses a buy while another bot's sell order rests on it.
 - Options can't use bracket orders. A stop rests at Alpaca at half the premium; the plan's own stop and
   target (prices of SPY or QQQ) are checked at each run by `exitReason`.

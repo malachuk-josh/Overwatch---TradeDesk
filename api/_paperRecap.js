@@ -1,10 +1,10 @@
 // The paper trading section of the pre-market and wrap newsletters, with no I/O. The scheduled writers
 // paste `html` in as it is, so every figure a reader sees comes from the record. It works on the archive
 // page and in email: tables and inline styles only.
-import { BOTS, RULES, standings } from "./_paperLogic.js";
+import { BOTS, RULES, closeDay, isOpen, standings } from "./_paperLogic.js";
 import { escapeHtml as esc } from "./archive/_shared.js";
 
-const ENDED = { target: "hit its target", stop: "hit its stop", floor: "the option lost half its value", time: "sold before the close" };
+const ENDED = { target: "hit its target", stop: "hit its stop", floor: "the option lost half its value", time: "sold before the close", desk: "closed by the desk", held: "held as long as the rules allow" };
 const usd = (v) => `${v < 0 ? "-" : v > 0 ? "+" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const pct = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
 const dayName = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -21,7 +21,7 @@ export function recap(state, edition, today, prices = {}) {
   const day = recapDay(state, edition, today);
   const board = standings(state, prices);
   const decisions = day ? state.days[day] || {} : {};
-  const trades = day ? state.trades.filter((t) => t.day === day && t.status !== "void").map((t) => ({
+  const trades = day ? state.trades.filter((t) => BOTS[t.bot] && t.status !== "void" && t.day <= day && (t.day === day || isOpen(t) || closeDay(t) === day)).map((t) => ({
     bot: BOTS[t.bot].name, contract: `${t.symbol} ${t.strike} ${t.side === "long" ? "call" : "put"}`, qty: t.qty, entry: t.entry,
     exit: t.exit ?? null, profit: t.status === "closed" ? t.pnl : null, ended: t.status === "closed" ? ENDED[t.how] || "closed" : "still open",
     reason: String(t.reason || "").slice(0, 280),

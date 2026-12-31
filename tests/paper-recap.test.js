@@ -42,6 +42,21 @@ describe("the newsletters' paper trading section", () => {
     expect(data.html).toContain("-$2,000");
   });
 
+  it("lists a swing trade each day it's held, and its profit only on the day it closes", async () => {
+    const state = JSON.parse(saved);
+    state.trades.push(trade("swing", { day: "2027-01-04", swing: true, status: "open", exit: undefined, pnl: undefined }), trade("coin"));
+    saved = JSON.stringify(state);
+    const row = (d) => d.trades.find((t) => t.bot === "Desk Swing Trader");
+    let { data } = await call("wrap");
+    expect(row(data)).toMatchObject({ profit: null, ended: "still open" });
+    expect(data.trades).toHaveLength(3); // the retired coin flip is left out
+    Object.assign(state.trades.at(-2), { status: "closed", exit: 3, pnl: 900, how: "desk", exitAt: "2027-01-05T16:00:00Z" });
+    saved = JSON.stringify(state);
+    ({ data } = await call("wrap"));
+    expect(row(data)).toMatchObject({ profit: 900, ended: "closed by the desk" });
+    expect(data.dayProfit).toBe(900);
+  });
+
   it("covers the last session before today in the pre-market letter", async () => {
     expect((await call("premarket")).data.day).toBeNull();
     vi.setSystemTime(new Date("2027-01-06T07:00:00-05:00"));
