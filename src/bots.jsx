@@ -11,7 +11,8 @@ const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocale
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
-const HOW = { stop: "hit its stop", target: "hit its target", time: "closed at the time limit" };
+const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value" };
+const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 /** Who set an alert: a desk lead's mark, the scalper's, or yours. */
 export const AlertBy = ({ by }) => {
   const name = !by ? "You" : by === "scalper" ? "Scalper" : PERSONAS[by]?.name || "A bot";
@@ -59,11 +60,10 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
   const nameOf = (id) => rows.find((r) => r.id === id)?.name || id;
   const kindOf = (id) => rows.find((r) => r.id === id)?.kind;
   const missing = [
-    !setup.longs && "Add ALPACA_PAPER_KEY and ALPACA_PAPER_SECRET in Vercel (paper keys only), then redeploy.",
+    !setup.broker && "Add ALPACA_PAPER_KEY and ALPACA_PAPER_SECRET in Vercel (paper keys only), then redeploy.",
     !setup.schedule && "Add CRON_SECRET in Vercel so the scheduled checks can run, then redeploy.",
     !setup.ai && "Add ANTHROPIC_API_KEY so the desk leads can decide.",
-    setup.longs && !setup.shorts && "Optional: add a second paper account (ALPACA_PAPER_KEY_SHORTS and ALPACA_PAPER_SECRET_SHORTS). Without it, a short is skipped when another bot is long the same symbol.",
-    ...(data.small || []).map((x) => `Your ${x.side} Alpaca paper account holds $${Math.round(x.equity).toLocaleString("en-US")}. If every bot trades at once it could run out and orders would be refused. Open a new paper account with $250,000 or more and use its keys.`),
+    !setup.options && "Your Alpaca paper account isn't allowed to buy options. In Alpaca, open Account, then Configure, and set options trading to level 2 or higher.",
   ].filter(Boolean);
   const reset = async () => {
     if (!sure) { setSure(true); setTimeout(() => setSure(false), 4000); return; }
@@ -77,17 +77,17 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         <div className="bots-head">
           <div>
             <h3>Paper trading contest</h3>
-            <p>{data.checkedAt ? `Each bot started ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Each bot starts"} with ${rules.bankroll.toLocaleString("en-US")} of paper money and risks {rules.riskPct}% a trade.{" "}
+            <p>{data.checkedAt ? `Each bot started ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Each bot starts"} with ${rules.bankroll.toLocaleString("en-US")} of paper money, only buys SPY and QQQ options, and risks about {rules.riskPct}% a trade.{" "}
               {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
           </div>
           {data.paused && <span className="chip">PAUSED</span>}
         </div>
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}
         {owner && missing.map((m) => <p key={m} className="bots-warn">{m}</p>)}
-        {!owner && !setup.longs && <p className="bots-warn">The contest hasn't started yet.</p>}
+        {!owner && !setup.broker && <p className="bots-warn">The contest hasn't started yet.</p>}
         {owner && (
           <div className="bots-ctl">
-            <button className="btn btn-sm" disabled={!!busy || !setup.longs} onClick={() => load("check")}><RefreshCw size={13} className={busy === "check" ? "spin" : ""} /> {busy === "check" ? "Checking…" : "Check now"}</button>
+            <button className="btn btn-sm" disabled={!!busy || !setup.broker} onClick={() => load("check")}><RefreshCw size={13} className={busy === "check" ? "spin" : ""} /> {busy === "check" ? "Checking…" : "Check now"}</button>
             <button className="btn btn-sm" disabled={!!busy} onClick={() => load(data.paused ? "resume" : "pause")}>{data.paused ? "Resume new trades" : "Pause new trades"}</button>
             <button className={`btn btn-sm ${sure ? "btn-danger" : "btn-ghost"}`} disabled={!!busy} onClick={reset}>{sure ? "Tap again to start over" : "Start over"}</button>
           </div>
@@ -124,7 +124,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         {Object.entries(today).filter(([, d]) => d.action).map(([id, d]) => (
           <div className="bots-row" key={id}>
             <Mark id={id} kind={kindOf(id)} />
-            <div><b>{nameOf(id)}</b> <span className="chip">{d.action === "pass" ? "PASSED" : d.refused ? `${d.action.toUpperCase()} · NOT TAKEN` : d.action.toUpperCase()}</span>
+            <div><b>{nameOf(id)}</b> <span className="chip">{d.action === "pass" ? "PASSED" : `${d.action === "long" ? "CALL" : "PUT"}${d.refused ? " · NOT TAKEN" : ""}`}</span>
               <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}</div>
           </div>
         ))}
@@ -137,9 +137,9 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
           <div className="bots-row" key={t.id}>
             <Mark id={t.bot} kind={kindOf(t.bot)} />
             <div>
-              <b>{nameOf(t.bot)}</b> {t.side} {t.qty} {t.symbol} at {t.entry?.toFixed(2)}
+              <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)}
               <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
-              <p>{t.day} · stop {t.stop.toFixed(2)} · target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
+              <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
             </div>
           </div>
         ))}

@@ -1,4 +1,6 @@
 // The paper desk's rules, with no I/O: who trades, how big, what gets refused, and how results add up.
+// Bots only buy options on SPY and QQQ: a call when they expect a rise, a put when they expect a fall.
+// So the most a trade can lose is the premium paid for it.
 // Changing anything here changes the experiment, so start the record over when you do.
 
 export const BOTS = Object.freeze({
@@ -12,11 +14,14 @@ export const BOTS = Object.freeze({
 });
 
 export const RULES = Object.freeze({
-  bankroll: 100_000,      // each bot's own starting money; a position is never worth more than the bot has
-  riskPct: 0.5,           // of the bot's equity, lost if the stop is hit
-  dailyLossPct: 1.5,      // a bot stops for the day past this
-  deskDailyLossPct: 0.5,    // all bots stop for the day past this, of the combined bankroll
-  minStopPct: 0.2, maxStopPct: 2,
+  bankroll: 25_000,       // each bot's own starting money
+  riskPct: 2,             // of the bot's equity, lost if the premium falls to its floor
+  floor: 0.5,             // a stop rests at the broker at this share of the premium paid
+  daysOut: [2, 9],        // calendar days to expiry: near-term, never same-day
+  maxSpreadPct: 10,       // a wider bid-ask gap is too expensive to cross
+  dailyLossPct: 5,        // a bot stops for the day past this
+  deskDailyLossPct: 2,    // all bots stop for the day past this, of the combined bankroll
+  minStopPct: 0.2, maxStopPct: 2, // the plan's stop and target are prices of SPY or QQQ itself
   minReward: 1, maxReward: 5,
   symbols: ["SPY", "QQQ"],
   leadsFrom: 10 * 60, leadsUntil: 12 * 60, // minutes after midnight ET
@@ -46,40 +51,47 @@ export function blocked(state, bot, day) {
   return null;
 }
 
-/**
- * The risk check. Takes a proposed { side, symbol, stop, target } and the live price, and returns
- * { qty, entry, risk } or { refused: reason }. Size comes only from here.
- */
-export function sizeTrade(proposal, price, equity) {
-  const long = proposal.side === "long";
-  if (!long && proposal.side !== "short") return { refused: "no direction given" };
-  if (!RULES.symbols.includes(proposal.symbol)) return { refused: "not a symbol the desk trades" };
-  if (!price) return { refused: "no live price" };
-  const entry = long ? price.ask : price.bid;
-  const stop = Number(proposal.stop), target = Number(proposal.target);
+/** Check a plan { side, symbol, stop, target } against the live price of SPY or QQQ. Null when it's sound. */
+export function planProblem(plan, price) {
+  const long = plan.side === "long";
+  if (!long && plan.side !== "short") return "no direction given";
+  if (!RULES.symbols.includes(plan.symbol)) return "not a symbol the desk trades";
+  if (!price) return "no live price";
   const dir = long ? 1 : -1;
-  const risk = (entry - stop) * dir, reward = (target - entry) * dir;
-  if (!(risk > 0)) return { refused: "the stop is on the wrong side of the price" };
-  if (!(reward > 0)) return { refused: "the target is on the wrong side of the price" };
-  const stopPct = (risk / entry) * 100;
-  if (stopPct < RULES.minStopPct) return { refused: `the stop is too tight (${round(stopPct)}%)` };
-  if (stopPct > RULES.maxStopPct) return { refused: `the stop is too wide (${round(stopPct)}%)` };
-  if (reward / risk < RULES.minReward * 0.95) return { refused: `the reward is smaller than the risk (${round(reward / risk)} to 1)` };
-  if (reward / risk > RULES.maxReward) return { refused: `the target is unrealistic for the stop (${round(reward / risk)} to 1)` };
-  const qty = Math.floor(Math.min((equity * RULES.riskPct) / 100 / risk, equity / entry));
-  if (qty < 1) return { refused: "too small to size" };
-  return { qty, entry: round(entry), risk: round(risk * qty) };
+  const risk = (price.last - Number(plan.stop)) * dir, reward = (Number(plan.target) - price.last) * dir;
+  if (!(risk > 0)) return "the stop is on the wrong side of the price";
+  if (!(reward > 0)) return "the target is on the wrong side of the price";
+  const stopPct = (risk / price.last) * 100;
+  if (stopPct < RULES.minStopPct) return `the stop is too tight (${round(stopPct)}%)`;
+  if (stopPct > RULES.maxStopPct) return `the stop is too wide (${round(stopPct)}%)`;
+  if (reward / risk < RULES.minReward * 0.95) return `the reward is smaller than the risk (${round(reward / risk)} to 1)`;
+  if (reward / risk > RULES.maxReward) return `the target is unrealistic for the stop (${round(reward / risk)} to 1)`;
+  return null;
 }
 
-/** What an account must be able to hold if every bot is fully invested on its side at once. */
-export const POWER_NEEDED = Object.keys(BOTS).length * RULES.bankroll;
+/**
+ * The contract and size for a sound plan: the nearest expiry, the strike closest to the price, and as
+ * many contracts as the risk allows. `taken` contracts are skipped, because the broker refuses to buy
+ * one while another bot's sell order is resting on it. Size comes only from here.
+ */
+export function pickContract(chain, price, equity, taken = []) {
+  const open = chain.filter((c) => !taken.includes(c.contract) && ((c.ask - c.bid) / c.last) * 100 <= RULES.maxSpreadPct);
+  if (!open.length) return { refused: "no contract with a fair price" };
+  const expiry = open.map((c) => c.expiry).sort()[0];
+  const pick = open.filter((c) => c.expiry === expiry).sort((a, b) => Math.abs(a.strike - price.last) - Math.abs(b.strike - price.last))[0];
+  const lossEach = pick.ask * (1 - RULES.floor) * 100;
+  const qty = Math.floor((equity * RULES.riskPct) / 100 / lossEach);
+  if (qty < 1) return { refused: `one contract costs too much to risk ($${Math.round(pick.ask * 100)})` };
+  return { contract: pick.contract, strike: pick.strike, expiry, qty, entry: pick.ask, risk: round(lossEach * qty), floor: round(pick.ask * RULES.floor) };
+}
 
-/** Which account a trade goes to, or why it can't. */
-export function routeTrade(state, { side, symbol }, has) {
-  if (side === "short" && has.b) return { account: "b" };
-  const account = "a";
-  const clash = state.trades.find((t) => isOpen(t) && t.account === account && t.symbol === symbol && t.side !== side);
-  return clash ? { refused: `${BOTS[clash.bot].name} holds the other side of ${symbol} and there is no second paper account` } : { account };
+/** Why an open trade should come off now, or null. The plan's levels are checked at each run. */
+export function exitReason(trade, price, quote) {
+  const dir = trade.side === "long" ? 1 : -1;
+  if (price && (price.last - trade.target) * dir >= 0) return "target";
+  if (price && (price.last - trade.stop) * dir <= 0) return "stop";
+  if (!trade.resting && quote && quote.bid <= trade.floor) return "stop"; // the broker isn't holding a stop
+  return null;
 }
 
 /** 1-hour bars on the 9:30 grid the scalper was built on, from completed 30-minute bars. */
@@ -103,8 +115,8 @@ export function hourBars(half, etOf, nowSec) {
 const DONE = new Set(["filled", "canceled", "expired", "rejected", "replaced", "done_for_day"]);
 export const orderDone = (o) => DONE.has(o?.status);
 
-/** Update a trade from its broker orders. Every exit fill counts, whichever order it came from. */
-export function applyOrders(trade, entry, closes = []) {
+/** Update a trade from its broker orders: the entry, the resting stop, and any closing orders. */
+export function applyOrders(trade, entry, stop = null, closes = []) {
   const filled = Number(entry.filled_qty) || 0;
   if (!filled) {
     if (orderDone(entry)) { trade.status = "void"; trade.note = `the entry was ${entry.status}`; }
@@ -115,33 +127,32 @@ export function applyOrders(trade, entry, closes = []) {
   trade.entry = Number(entry.filled_avg_price);
   trade.entryAt = entry.filled_at || trade.entryAt || null;
   if (trade.status === "submitting") trade.status = "open";
-  const legs = entry.legs || [];
-  const exits = [...legs, ...closes].filter((o) => Number(o.filled_qty) > 0);
+  trade.resting = Boolean(stop) && !orderDone(stop);
+  const exits = [stop, ...closes].filter(Boolean).filter((o) => Number(o.filled_qty) > 0);
   const out = exits.reduce((s, o) => s + Number(o.filled_qty), 0);
   trade.left = Math.max(0, filled - out);
-  trade.legsDone = legs.length > 0 && legs.every(orderDone);
   if (out >= filled) {
     const exit = exits.reduce((s, o) => s + Number(o.filled_qty) * Number(o.filled_avg_price), 0) / out;
     const last = exits.sort((x, y) => Date.parse(x.filled_at || 0) - Date.parse(y.filled_at || 0)).pop();
-    const perShare = (exit - trade.entry) * (trade.side === "long" ? 1 : -1);
+    const pnl = (exit - trade.entry) * filled * 100;
     Object.assign(trade, {
       status: "closed", exit: round(exit), exitAt: last.filled_at || null,
-      how: closes.includes(last) ? "time" : last.type === "limit" ? "target" : "stop",
-      pnl: round(perShare * filled), r: trade.risk ? round((perShare * filled) / trade.risk) : null,
+      how: closes.includes(last) ? trade.why || "time" : "floor",
+      pnl: round(pnl), r: trade.risk ? round(pnl / trade.risk) : null,
     });
     trade.entry = round(trade.entry);
   }
   return trade;
 }
 
-/** The scoreboard. `prices` marks open trades to market. */
+/** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
 export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;
   const rows = Object.entries(BOTS).map(([id, bot]) => {
     const closed = closedOf(state, id);
     const open = state.trades.find((t) => t.bot === id && ["open", "closing"].includes(t.status));
-    const mark = open && prices[open.symbol];
-    const openPnl = mark ? round((mark.last - open.entry) * open.qty * (open.side === "long" ? 1 : -1)) : 0;
+    const mark = open && prices[open.contract];
+    const openPnl = mark ? round((mark.last - open.entry) * open.qty * 100) : 0;
     let equity = RULES.bankroll, peak = equity, drawdown = 0;
     for (const t of closed) { equity += t.pnl; peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
     const wins = closed.filter((t) => t.pnl > 0).length;
