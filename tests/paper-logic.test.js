@@ -1,19 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { BOTS, RULES, applyOrders, blocked, emptyState, hourBars, routeTrade, sizeTrade, standings } from "../api/_paperLogic.js";
+import { BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, standings } from "../api/_paperLogic.js";
 
 const price = { bid: 99.99, ask: 100.01, last: 100 };
 const long = { side: "long", symbol: "SPY", stop: 99, target: 102 };
 const etOf = (t) => { const d = new Date(t * 1000); return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), minute: d.getUTCMinutes() }; };
 
-describe("the risk check", () => {
-  it("sizes by risk and never by more than the bot has", () => {
-    const wide = sizeTrade(long, price, 25_000);
-    expect(wide).toMatchObject({ qty: 123, entry: 100.01 }); // $125 at risk over $1.01
-    const tight = sizeTrade({ ...long, stop: 99.7, target: 101 }, price, 25_000);
-    expect(tight.qty).toBe(249); // capped at $25,000 of stock
-    expect(tight.risk).toBeLessThan(125);
+describe("the plan check", () => {
+  it("accepts a sound plan either way", () => {
+    expect(planProblem(long, price)).toBeNull();
+    expect(planProblem({ side: "short", symbol: "QQQ", stop: 101, target: 98 }, price)).toBeNull();
   });
-
   it.each([
     [{ ...long, stop: 101 }, /wrong side/],
     [{ ...long, target: 99.5 }, /wrong side/],
@@ -25,13 +21,48 @@ describe("the risk check", () => {
     [{ ...long, stop: null }, /too wide/],
     [{ ...long, stop: undefined }, /wrong side/],
     [{ ...long, side: "pass" }, /no direction/],
-  ])("refuses a bad proposal (%#)", (proposal, reason) => {
-    expect(sizeTrade(proposal, price, 25_000).refused).toMatch(reason);
+  ])("refuses a bad plan (%#)", (plan, reason) => {
+    expect(planProblem(plan, price)).toMatch(reason);
   });
+  it("needs a live price", () => { expect(planProblem(long, undefined)).toMatch(/no live price/); });
+});
 
-  it("mirrors for shorts and needs a live price", () => {
-    expect(sizeTrade({ side: "short", symbol: "QQQ", stop: 101, target: 98 }, price, 25_000)).toMatchObject({ entry: 99.99 });
-    expect(sizeTrade(long, undefined, 25_000).refused).toMatch(/no live price/);
+describe("choosing the contract", () => {
+  const c = (contract, strike, expiry, ask, bid = ask - 0.04) => ({ contract, strike, expiry, bid, ask, last: (bid + ask) / 2 });
+  const chain = [c("late", 100, "2027-01-08", 3), c("near", 100, "2027-01-06", 2), c("next", 101, "2027-01-06", 1.5), c("wide", 99.9, "2027-01-06", 2, 1)];
+  it("takes the nearest expiry and strike, and sizes so half the premium is the risk", () => {
+    expect(pickContract(chain, price, 25_000)).toEqual({ contract: "near", strike: 100, expiry: "2027-01-06", qty: 5, entry: 2, risk: 500, floor: 1 });
+  });
+  it("leaves alone a contract another bot holds", () => {
+    expect(pickContract(chain, price, 25_000, ["near"]).contract).toBe("next");
+  });
+  it("refuses when nothing is fairly priced or affordable", () => {
+    expect(pickContract([chain[3]], price, 25_000).refused).toMatch(/fair price/);
+    expect(pickContract([], price, 25_000).refused).toMatch(/fair price/);
+    expect(pickContract([c("dear", 100, "2027-01-06", 11)], price, 25_000).refused).toMatch(/costs too much/);
+  });
+  it("can never spend more than the bot has", () => {
+    for (const ask of [0.05, 0.5, 2, 9.9]) {
+      const pick = pickContract([c("x", 100, "2027-01-06", ask, ask)], price, 25_000);
+      expect(pick.qty * ask * 100).toBeLessThanOrEqual(25_000 * 0.0401);
+    }
+  });
+});
+
+describe("when to get out", () => {
+  const call = { side: "long", stop: 99, target: 102, floor: 1, resting: true };
+  const put = { side: "short", stop: 101, target: 98, floor: 1, resting: true };
+  it("follows SPY or QQQ, not the option", () => {
+    expect(exitReason(call, { last: 100 })).toBeNull();
+    expect(exitReason(call, { last: 102 })).toBe("target");
+    expect(exitReason(call, { last: 98.9 })).toBe("stop");
+    expect(exitReason(put, { last: 98 })).toBe("target");
+    expect(exitReason(put, { last: 101.2 })).toBe("stop");
+  });
+  it("watches the premium only when no stop is resting at the broker", () => {
+    expect(exitReason(call, { last: 100 }, { bid: 0.9 })).toBeNull();
+    expect(exitReason({ ...call, resting: false }, { last: 100 }, { bid: 0.9 })).toBe("stop");
+    expect(exitReason(call, undefined, undefined)).toBeNull();
   });
 });
 
@@ -43,52 +74,52 @@ describe("limits", () => {
     state.trades.push(closed("jack", 50));
     expect(blocked(state, "jack", "2027-01-04")).toMatch(/done/);
     expect(blocked(state, "jack", "2027-01-05")).toBeNull();
-    state.trades.push(closed("scalper", -RULES.bankroll * 0.016));
+    state.trades.push(closed("scalper", -RULES.bankroll * 0.051));
     expect(blocked(state, "scalper", "2027-01-04")).toMatch(/daily loss/);
   });
   it("stops everyone at the desk limit, and when paused", () => {
     const state = emptyState(1);
-    state.trades.push(...["jack", "jesse", "mike"].map((b) => closed(b, -RULES.bankroll * 0.012)));
+    state.trades.push(...["jack", "jesse", "mike"].map((b) => closed(b, -RULES.bankroll * 0.048)));
     expect(blocked(state, "ptj", "2027-01-04")).toMatch(/desk hit/);
     expect(blocked({ ...emptyState(1), paused: true }, "ptj", "x")).toBe("paused");
-  });
-  it("keeps opposite sides apart", () => {
-    const state = emptyState(1);
-    state.trades.push({ bot: "jack", status: "open", account: "a", symbol: "SPY", side: "long" });
-    expect(routeTrade(state, { side: "short", symbol: "SPY" }, { a: true, b: false }).refused).toMatch(/Jack holds the other side/);
-    expect(routeTrade(state, { side: "short", symbol: "QQQ" }, { a: true, b: false })).toEqual({ account: "a" });
-    expect(routeTrade(state, { side: "short", symbol: "SPY" }, { a: true, b: true })).toEqual({ account: "b" });
   });
 });
 
 describe("results", () => {
-  const entry = (over = {}) => ({ status: "filled", filled_qty: "10", filled_avg_price: "100", filled_at: "2027-01-04T15:00:00Z", legs: [{ id: "tp", type: "limit", status: "new", filled_qty: "0" }, { id: "sl", type: "stop", status: "held", filled_qty: "0" }], ...over });
-  const trade = () => ({ side: "long", status: "submitting", risk: 10, qty: 10 });
+  const entry = (over = {}) => ({ status: "filled", filled_qty: "5", filled_avg_price: "2", filled_at: "2027-01-04T15:00:00Z", ...over });
+  const sell = (over = {}) => ({ status: "filled", filled_qty: "5", filled_avg_price: "3", filled_at: "2027-01-04T19:00:00Z", ...over });
+  const trade = (over = {}) => ({ side: "long", status: "submitting", risk: 500, qty: 5, ...over });
 
   it("opens on a full fill and voids an entry that never filled", () => {
-    expect(applyOrders(trade(), entry())).toMatchObject({ status: "open", left: 10 });
-    expect(applyOrders(trade(), entry({ status: "partially_filled", filled_qty: "4" })).status).toBe("submitting");
+    expect(applyOrders(trade(), entry())).toMatchObject({ status: "open", left: 5, resting: false });
+    expect(applyOrders(trade(), entry(), { status: "new", filled_qty: "0" })).toMatchObject({ status: "open", resting: true });
+    expect(applyOrders(trade(), entry({ status: "partially_filled", filled_qty: "2" })).status).toBe("submitting");
     expect(applyOrders(trade(), entry({ status: "rejected", filled_qty: "0" })).status).toBe("void");
   });
-  it("adds up exits split between the stop and a desk close", () => {
-    const t = applyOrders(trade(), entry({ legs: [{ type: "stop", status: "canceled", filled_qty: "4", filled_avg_price: "99", filled_at: "2027-01-04T19:00:00Z" }] }), [{ status: "filled", type: "market", filled_qty: "6", filled_avg_price: "101", filled_at: "2027-01-04T19:01:00Z" }]);
-    expect(t).toMatchObject({ status: "closed", exit: 100.2, pnl: 2, r: 0.2, how: "time" });
+  it("counts 100 shares a contract", () => {
+    expect(applyOrders(trade({ why: "target" }), entry(), null, [sell()])).toMatchObject({ status: "closed", exit: 3, pnl: 500, r: 1, how: "target" });
   });
-  it("scores a short the right way round", () => {
-    const t = applyOrders({ ...trade(), side: "short" }, entry({ legs: [{ type: "limit", status: "filled", filled_qty: "10", filled_avg_price: "98", filled_at: "2027-01-04T19:00:00Z" }] }));
-    expect(t).toMatchObject({ pnl: 20, r: 2, how: "target" });
+  it("profits on a put when the put gains", () => {
+    expect(applyOrders(trade({ side: "short", why: "target" }), entry(), null, [sell()]).pnl).toBe(500);
+  });
+  it("adds up exits split between the resting stop and a desk sale", () => {
+    const t = applyOrders(trade({ why: "time" }), entry(), { status: "canceled", filled_qty: "2", filled_avg_price: "1", filled_at: "2027-01-04T18:00:00Z" }, [sell({ filled_qty: "3" })]);
+    expect(t).toMatchObject({ status: "closed", exit: 2.2, pnl: 100, how: "time" });
+  });
+  it("names the resting stop when that's what closed it", () => {
+    expect(applyOrders(trade(), entry(), sell({ filled_avg_price: "1" }))).toMatchObject({ pnl: -500, r: -1, how: "floor" });
   });
   it("ranks bots, marks open trades and measures drawdown", () => {
     const state = emptyState(1);
     state.spy = { start: 100, last: 101 };
     const c = (bot, pnl, r) => ({ bot, day: "d", status: "closed", pnl, r });
-    state.trades.push(c("jack", 100, 1), c("jack", -1001, -1), c("mike", 50, 0.5), { bot: "ptj", status: "open", symbol: "SPY", side: "short", entry: 101, qty: 10 });
-    const { spyPct, rows } = standings(state, { SPY: price });
+    state.trades.push(c("jack", 100, 1), c("jack", -1001, -1), c("mike", 50, 0.5), { bot: "ptj", status: "open", contract: "C1", side: "short", entry: 2, qty: 3 });
+    const { spyPct, rows } = standings(state, { SPY: price, C1: { last: 2.1 } });
     expect(spyPct).toBe(0);
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
-    expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 10, trades: 0, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, early: true, drawdownPct: 1 });
+    expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 0, winRate: null });
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, early: true, drawdownPct: 3.99 });
     expect(RULES.enoughTrades).toBeGreaterThanOrEqual(50);
   });
 });

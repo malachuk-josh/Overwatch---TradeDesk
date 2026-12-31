@@ -3,15 +3,10 @@
 const PAPER = "https://paper-api.alpaca.markets";
 const DATA = "https://data.alpaca.markets";
 
-/**
- * Two paper accounts keep the bots honest. Alpaca nets positions per account and refuses opposing
- * bracket orders on one symbol, so longs use the first account and shorts the second. With only the
- * first configured, a trade against another bot's open position is skipped.
- */
-export function accounts(env = process.env) {
-  const a = { id: "a", key: env.ALPACA_PAPER_KEY, secret: env.ALPACA_PAPER_SECRET };
-  const b = { id: "b", key: env.ALPACA_PAPER_KEY_SHORTS, secret: env.ALPACA_PAPER_SECRET_SHORTS };
-  return { a: a.key && a.secret ? a : null, b: b.key && b.secret ? b : null };
+/** The paper account the bots share. Its default $100,000 covers every bot's premiums at once. */
+export function account(env = process.env) {
+  const a = { key: env.ALPACA_PAPER_KEY, secret: env.ALPACA_PAPER_SECRET };
+  return a.key && a.secret ? a : null;
 }
 
 async function call(account, url, { method = "GET", body } = {}) {
@@ -49,20 +44,43 @@ export const findOrder = async (account, clientId) => {
 
 const cents = (v) => String(Math.round(Number(v) * 100) / 100);
 
-/** Market entry with the stop and target resting at the broker. "gtc" keeps them working overnight. */
-export const placeBracket = (account, t) => trading(account, "/v2/orders", {
+/** Buy contracts at the market. Options are day orders only. */
+export const placeEntry = (account, t) => trading(account, "/v2/orders", {
   method: "POST",
-  body: {
-    symbol: t.symbol, qty: String(t.qty), side: t.side === "long" ? "buy" : "sell",
-    type: "market", time_in_force: "gtc", order_class: "bracket", client_order_id: t.id,
-    take_profit: { limit_price: cents(t.target) }, stop_loss: { stop_price: cents(t.stop) },
-  },
+  body: { symbol: t.contract, qty: String(t.qty), side: "buy", type: "market", time_in_force: "day", client_order_id: t.id },
+});
+
+/** The protective stop that rests at the broker. Options can't carry a target alongside it. */
+export const placeStop = (account, t, clientId) => trading(account, "/v2/orders", {
+  method: "POST",
+  body: { symbol: t.contract, qty: String(t.qty), side: "sell", type: "stop", stop_price: cents(t.floor), time_in_force: "day", client_order_id: clientId },
 });
 
 export const placeClose = (account, t, qty, clientId) => trading(account, "/v2/orders", {
   method: "POST",
-  body: { symbol: t.symbol, qty: String(qty), side: t.side === "long" ? "sell" : "buy", type: "market", time_in_force: "day", client_order_id: clientId },
+  body: { symbol: t.contract, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: clientId },
 });
+
+const optionQuote = (q, now) => {
+  const bid = Number(q?.bp), ask = Number(q?.ap);
+  return bid > 0 && ask >= bid && now - Date.parse(q.t) < 30 * 60_000 ? { bid, ask, last: (bid + ask) / 2 } : null;
+};
+
+/** Contracts near the money: [{ contract, strike, expiry, bid, ask }], for expiries between two dates. */
+export async function optionChain(account, symbol, type, price, from, to, now = Date.now()) {
+  const data = await call(account, `${DATA}/v1beta1/options/snapshots/${symbol}?feed=indicative&limit=1000&type=${type}&expiration_date_gte=${from}&expiration_date_lte=${to}&strike_price_gte=${(price * 0.985).toFixed(2)}&strike_price_lte=${(price * 1.015).toFixed(2)}`);
+  return Object.entries(data?.snapshots || {}).flatMap(([contract, snap]) => {
+    const m = contract.match(/^[A-Z]+(\d{2})(\d{2})(\d{2})[CP](\d{8})$/);
+    const quote = optionQuote(snap?.latestQuote, now);
+    return m && quote ? [{ contract, strike: Number(m[4]) / 1000, expiry: `20${m[1]}-${m[2]}-${m[3]}`, ...quote }] : [];
+  });
+}
+
+export async function optionPrices(account, contracts, now = Date.now()) {
+  if (!contracts.length) return {};
+  const data = await call(account, `${DATA}/v1beta1/options/quotes/latest?feed=indicative&symbols=${contracts.join(",")}`);
+  return Object.fromEntries(contracts.flatMap((c) => { const q = optionQuote(data?.quotes?.[c], now); return q ? [[c, q]] : []; }));
+}
 
 /** Live prices by symbol: { bid, ask, last }. A symbol with nothing recent is left out. */
 export async function livePrices(account, symbols, now = Date.now()) {

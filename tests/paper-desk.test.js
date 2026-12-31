@@ -28,8 +28,8 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
 
 const { default: handler } = await import("../api/paper.js");
 
-/* A small paper broker: market orders fill at once, legs rest, cancelling one leg cancels both. */
-let brokers, spy, isOpen, urls;
+/* A small options broker: market orders fill at once at the contract's price, stops rest until cancelled. */
+let brokers, spy, isOpen, urls, premium, level;
 const makeBroker = () => ({ orders: new Map(), seq: 0 });
 const reply = (body, status = 200) => new Response(body == null ? null : JSON.stringify(body), { status });
 function brokerCall(acct, path, init) {
@@ -37,31 +37,29 @@ function brokerCall(acct, path, init) {
   const url = new URL(path, "https://x");
   const now = new Date().toISOString();
   if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt });
-  if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity, multiplier: "4", shorting_enabled: true });
+  if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity: "100000", options_trading_level: level });
   if (url.pathname === "/v2/orders:by_client_order_id") {
     const o = [...orders.values()].find((x) => x.client_order_id === url.searchParams.get("client_order_id"));
     return o ? reply(o) : reply({ message: "order not found" }, 404);
   }
   if (url.pathname === "/v2/orders" && init.method === "POST") {
     const b = JSON.parse(init.body);
+    if (b.order_class || b.time_in_force !== "day" || !/^(SPY|QQQ)\d{6}[CP]\d{8}$/.test(b.symbol)) return reply({ message: "complex orders not supported for options trading" }, 422);
     if ([...orders.values()].some((x) => x.client_order_id === b.client_order_id)) return reply({ message: "client_order_id must be unique" }, 422);
-    const o = { id: `o${++acct.seq}`, ...b, status: "filled", filled_qty: b.qty, filled_avg_price: String(spy), filled_at: now, legs: null };
-    if (b.order_class === "bracket") {
-      const leg = (type, extra) => ({ id: `o${++acct.seq}`, type, status: "new", filled_qty: "0", filled_avg_price: null, ...extra });
-      o.legs = [leg("limit", { limit_price: b.take_profit.limit_price }), leg("stop", { stop_price: b.stop_loss.stop_price })];
-    }
+    const resting = [...orders.values()].filter((x) => x.symbol === b.symbol && x.status === "new");
+    if (b.side === "buy" && resting.length) return reply({ message: "potential wash trade detected" }, 403);
+    if (b.type === "stop" && acct.noStops) return reply({ message: "stop orders not supported" }, 422);
+    const fills = b.type === "market" && !acct.slow;
+    const o = { id: `o${++acct.seq}`, ...b, status: fills ? "filled" : "new", filled_qty: fills ? b.qty : "0", filled_avg_price: fills ? String(premium) : null, filled_at: fills ? now : null };
     orders.set(o.id, o);
     if (acct.dropReply) { acct.dropReply = false; throw new TypeError("connection lost"); }
     return reply(o);
   }
   const id = url.pathname.split("/").pop();
-  if (init.method === "DELETE") {
-    for (const o of orders.values()) if (o.legs?.some((l) => l.id === id)) o.legs.forEach((l) => { if (l.status === "new") l.status = "canceled"; });
-    return reply(null, 204);
-  }
+  if (init.method === "DELETE") { const o = orders.get(id); if (o?.status === "new") o.status = "canceled"; return reply(null, 204); }
   return orders.has(id) ? reply(orders.get(id)) : reply({ message: "not found" }, 404);
 }
-let closeAt, equity = "1000000";
+let closeAt;
 const at = (hm) => { vi.setSystemTime(new Date(`2027-01-05T${hm}:00-05:00`)); };
 const tick = async () => {
   const res = response();
@@ -83,9 +81,9 @@ const by = (bot) => state().trades.filter((t) => t.bot === bot);
 describe("the paper desk", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    store.clear(); hashes.clear(); urls = []; isOpen = true; spy = 500; closeAt = "2027-01-05T16:00:00-05:00";
-    brokers = { longs: makeBroker(), shorts: makeBroker() };
-    Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "longs", ALPACA_PAPER_SECRET: "s", ALPACA_PAPER_KEY_SHORTS: "shorts", ALPACA_PAPER_SECRET_SHORTS: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
+    store.clear(); hashes.clear(); urls = []; isOpen = true; spy = 500; premium = 2; level = 3; closeAt = "2027-01-05T16:00:00-05:00";
+    brokers = { paper: makeBroker() };
+    Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "paper", ALPACA_PAPER_SECRET: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
     Object.assign(answers, {
       Jack: { action: "long", symbol: "SPY", stop: 497, target: 506, reason: "Flows." },
       "Uncle Jesse": { action: "pass", symbol: null, stop: null, target: null, reason: "No confirmation." },
@@ -98,6 +96,13 @@ describe("the paper desk", () => {
       if (u.host === "paper-api.alpaca.markets") return brokerCall(brokers[init.headers["APCA-API-KEY-ID"]], u.pathname + u.search, init);
       if (u.host === "data.alpaca.markets") {
         const t = new Date().toISOString();
+        const quote = { bp: premium - 0.02, ap: premium, t };
+        if (u.pathname.includes("/options/snapshots/")) {
+          const side = u.searchParams.get("type") === "put" ? "P" : "C";
+          const under = u.pathname.split("/").pop();
+          return reply({ snapshots: Object.fromEntries([497, 498, 499, 500, 501, 502, 503].map((k) => [`${under}270107${side}00${k}000`, { latestQuote: quote }])) });
+        }
+        if (u.pathname.includes("/options/quotes/latest")) return reply({ quotes: Object.fromEntries(u.searchParams.get("symbols").split(",").map((s) => [s, quote])) });
         const each = (v) => Object.fromEntries(u.searchParams.get("symbols").split(",").map((s) => [s, v]));
         if (u.pathname.endsWith("/quotes/latest")) return reply({ quotes: each({ bp: spy - 0.01, ap: spy + 0.01, t }) });
         if (u.pathname.endsWith("/trades/latest")) return reply({ trades: each({ p: spy, t }) });
@@ -115,7 +120,7 @@ describe("the paper desk", () => {
   });
   afterEach(() => {
     vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
-    for (const k of ["CRON_SECRET", "ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET", "ALPACA_PAPER_KEY_SHORTS", "ALPACA_PAPER_SECRET_SHORTS", "ANTHROPIC_API_KEY", "ARCHIVE_ADMIN_USER_ID"]) delete process.env[k];
+    for (const k of ["CRON_SECRET", "ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET", "ANTHROPIC_API_KEY", "ARCHIVE_ADMIN_USER_ID"]) delete process.env[k];
   });
 
   it("only ever talks to the paper address", async () => {
@@ -124,10 +129,11 @@ describe("the paper desk", () => {
     expect([...hosts].sort()).toEqual(["data.alpaca.markets", "paper-api.alpaca.markets"]);
   });
 
-  it("runs a morning: trades, passes, refusals, and each side in its own account", async () => {
+  it("runs a morning: calls, puts, passes and refusals", async () => {
     at("10:05"); expect((await tick()).statusCode).toBe(200);
-    expect(by("jack")[0]).toMatchObject({ status: "open", side: "long", account: "a", stop: 497 });
-    expect(by("mike")[0]).toMatchObject({ status: "open", side: "short", account: "b" });
+    expect(by("jack")[0]).toMatchObject({ status: "open", side: "long", qty: 5, risk: 500, stop: 497, floor: 1, resting: true });
+    expect(by("jack")[0].contract).toMatch(/^SPY270107C/);
+    expect(by("mike")[0].contract).toMatch(/^SPY270107P/);
     expect(by("jesse")).toHaveLength(0);
     const day = state().days["2027-01-05"];
     expect(day.jesse).toMatchObject({ action: "pass" });
@@ -140,23 +146,72 @@ describe("the paper desk", () => {
     expect(urls.filter((u) => u.includes("anthropic") || u.startsWith("POST paper")).length).toBe(before);
   });
 
-  it("books a stop the broker filled between runs", async () => {
+  it("gives every bot its own contract, so no order is refused as a wash trade", async () => {
+    for (const name of Object.keys(answers)) answers[name] = { action: "long", symbol: "SPY", stop: 497, target: 506, reason: "Same idea." };
     at("10:05"); await tick();
-    const order = [...brokers.longs.orders.values()].find((o) => o.client_order_id.includes("jack"));
-    Object.assign(order.legs[1], { status: "filled", filled_qty: order.qty, filled_avg_price: "496.98", filled_at: "2027-01-05T17:00:00Z" });
-    order.legs[0].status = "canceled";
-    at("12:20"); await tick();
-    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "stop" });
-    expect(by("jack")[0].pnl).toBeLessThan(-100);
+    const trades = state().trades.filter((t) => t.side === "long");
+    expect(trades.length).toBeGreaterThanOrEqual(5);
+    expect(trades.every((t) => t.status === "open")).toBe(true);
+    expect(new Set(trades.map((t) => t.contract)).size).toBe(trades.length);
   });
 
-  it("is flat before the close, with the resting orders cancelled first", async () => {
+  it("only sends option orders, bought first and never sold short", async () => {
+    at("10:05"); await tick(); at("15:25"); await tick();
+    const held = {};
+    for (const o of brokers.paper.orders.values()) {
+      expect(o.symbol).toMatch(/^(SPY|QQQ)\d{6}[CP]\d{8}$/);
+      if (o.status === "filled") held[o.symbol] = (held[o.symbol] || 0) + Number(o.qty) * (o.side === "buy" ? 1 : -1);
+      expect(held[o.symbol]).toBeGreaterThanOrEqual(0);
+    }
+    expect(Object.values(held).every((n) => n === 0)).toBe(true);
+  });
+
+  it("books a stop the broker filled between runs", async () => {
     at("10:05"); await tick();
-    spy = 502; at("15:25"); await tick();
+    const stop = [...brokers.paper.orders.values()].find((o) => o.client_order_id.includes("jack") && o.type === "stop");
+    expect(stop.stop_price).toBe("1");
+    Object.assign(stop, { status: "filled", filled_qty: stop.qty, filled_avg_price: "0.98", filled_at: "2027-01-05T17:00:00Z" });
+    at("12:20"); await tick();
+    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "floor", pnl: -510 });
+  });
+
+  it("sells when SPY reaches the plan's target or stop", async () => {
+    at("10:05"); await tick();
+    spy = 506.5; premium = 5; at("11:20"); await tick();
+    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "target", pnl: 1500, r: 3 });
+    expect(by("mike")[0]).toMatchObject({ status: "closed", how: "stop" });
+    const jacks = [...brokers.paper.orders.values()].filter((o) => o.client_order_id.includes("jack"));
+    expect(jacks.map((o) => o.status)).toEqual(["filled", "canceled", "filled"]); // bought, stop pulled, sold
+  });
+
+  it("watches the premium itself when the broker won't rest a stop", async () => {
+    brokers.paper.noStops = true; at("10:05"); await tick();
+    expect(by("jack")[0]).toMatchObject({ status: "open", resting: false });
+    expect(state().notes.some((n) => /watched at each check instead/.test(n.text))).toBe(true);
+    premium = 0.9; at("10:35"); await tick();
+    expect(by("jack")[0]).toMatchObject({ status: "closed", how: "stop" });
+  });
+
+  it("cancels an entry that never fills", async () => {
+    brokers.paper.slow = true; at("10:05"); await tick();
+    expect(by("jack")[0].status).toBe("submitting");
+    at("10:35"); await tick();
+    expect(by("jack")[0]).toMatchObject({ status: "void", note: "the entry was canceled" });
+  });
+
+  it("is flat before the close, with the resting stops cancelled first", async () => {
+    at("10:05"); await tick();
+    premium = 2.5; at("15:25"); await tick();
     expect(state().trades.every((t) => t.status === "closed")).toBe(true);
-    expect(by("jack")[0]).toMatchObject({ how: "time", exit: 502 });
-    expect(by("mike")[0].pnl).toBeLessThan(0);
-    for (const b of Object.values(brokers)) for (const o of b.orders.values()) expect((o.legs || []).every((l) => l.status === "canceled")).toBe(true);
+    expect(by("jack")[0]).toMatchObject({ how: "time", exit: 2.5, pnl: 250 });
+    expect([...brokers.paper.orders.values()].some((o) => o.status === "new")).toBe(false);
+  });
+
+  it("waits when the account can't buy options, and says so", async () => {
+    level = 1; at("10:05");
+    expect(jsonBody(await tick()).data.message).toMatch(/can't buy options/);
+    expect(state().trades).toHaveLength(0);
+    expect((await post("status")).data.setup.options).toBe(false);
   });
 
   it("closes a trade left over from an earlier day as soon as the market opens", async () => {
@@ -166,8 +221,8 @@ describe("the paper desk", () => {
   });
 
   it("does not trade twice when the reply to an order is lost", async () => {
-    at("10:05"); brokers.longs.dropReply = true; await tick(); await tick();
-    const ids = [...brokers.longs.orders.values()].filter((o) => o.order_class === "bracket").map((o) => o.client_order_id);
+    at("10:05"); brokers.paper.dropReply = true; await tick(); await tick();
+    const ids = [...brokers.paper.orders.values()].filter((o) => o.side === "buy").map((o) => o.client_order_id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const bot of ["jack", "coin"]) expect(by(bot).filter((t) => t.status !== "void").length).toBeLessThanOrEqual(1);
     expect(by("jack")[0].status).toBe("open");
@@ -202,8 +257,8 @@ describe("the paper desk", () => {
     expect((await post("status", null)).code).toBe(401);
     expect((await post("pause", "someone")).code).toBe(403);
     const seen = await post("status", "someone");
-    expect(seen.data).toMatchObject({ owner: false, setup: { longs: true, shorts: true, schedule: true, ai: true } });
-    expect(JSON.stringify(seen.data)).not.toMatch(/longs"\s*:\s*"|cron-secret/);
+    expect(seen.data).toMatchObject({ owner: false, setup: { broker: true, options: true, schedule: true, ai: true } });
+    expect(JSON.stringify(seen.data)).not.toMatch(/ALPACA|cron-secret/);
   });
 
   it("trades the scalper's setup once, from live bars", async () => {
@@ -237,6 +292,7 @@ describe("the paper desk", () => {
     at("10:05"); await tick();
     let { alerts, owner } = (await post("alerts")).data;
     expect(owner).toBe(true);
+    alerts.sort((a, b) => a.by.localeCompare(b.by) || b.level - a.level); // the leads go in a random order
     expect(alerts.map((a) => [a.by, a.symbol, a.level, a.dir])).toEqual([["jack", "SPY", 505, "above"], ["jack", "QQQ", 495, "below"], ["jesse", "SPY", 497, "below"]]);
     expect(alerts[0].label).toBe("Breakout level");
     // Nobody else sees or removes them.
@@ -268,20 +324,11 @@ describe("the paper desk", () => {
     expect([...store.keys()].some((k) => k.startsWith("overwatch:paper:past:"))).toBe(true);
   });
 
-  it("warns the owner when an account can't back every bot, and never sizes past a bot's money", async () => {
-    at("10:05"); await tick();
-    expect((await post("status")).data.small).toEqual([]);
-    for (const t of state().trades) expect(t.qty * t.entry).toBeLessThanOrEqual(100_000);
-    expect(by("jack")[0].qty).toBe(166); // $500 at risk over a $3.01 stop
-    equity = "100000"; at("10:20"); await tick(); equity = "1000000";
-    expect((await post("status")).data.small).toEqual([{ side: "main", equity: 100000 }, { side: "shorts", equity: 100000 }]);
-  });
-
   it("says so when the keys are missing or refused", async () => {
     delete process.env.ALPACA_PAPER_KEY; at("10:05");
     expect(jsonBody(await tick()).data.message).toMatch(/Waiting for the Alpaca/);
-    expect((await post("status")).data.setup.longs).toBe(false);
-    process.env.ALPACA_PAPER_KEY = "longs";
+    expect((await post("status")).data.setup.broker).toBe(false);
+    process.env.ALPACA_PAPER_KEY = "paper";
     vi.stubGlobal("fetch", vi.fn(async () => reply({ message: "unauthorized" }, 401)));
     expect((await tick()).statusCode).toBe(502);
     expect(state().error).toMatch(/refused the paper keys/);
