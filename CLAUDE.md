@@ -165,8 +165,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give a
   view, then Jack decides. With a trade on, he holds or closes it. It buys options 28 to 45 days out and holds for up to 14 days.
   Option orders last one day, so `protect` rests a new stop each morning. Starting over keeps its open trade.
-- The account balance at the top right of the Bots tab is our own record, not Alpaca's: `ACCOUNT_START` plus every closed trade (retired
-  bots' too) plus what's open at live prices (`balanceNow`, `op: "account"`, asked every 10 seconds in market hours). Each check writes it
+- The account balance at the top right of the Bots tab is our own record, not Alpaca's: `ACCOUNT_START` plus the same trades the P&L
+  calendar counts (closed ones, and open ones at live prices; retired bots left out) (`balanceNow`, `op: "account"`, asked every 10 seconds in market hours). Each check writes it
   down (`recordBalance`); that draws the line, and a session's change runs from the last one's closing balance. Alpaca's history endpoint
   counts this account's deposit twice, so don't use it.
 - Quotes stop at the close, so an open trade is then valued at Alpaca's own price for the position (`heldPrices`). The screen never
