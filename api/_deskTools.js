@@ -8,6 +8,8 @@
 // the live prices), a lead can only open things that are really there, and a request that doesn't
 // fit comes back to the model as a tool error it can recover from, instead of a silent no-op.
 
+import { matchSection } from "../src/pageScroll.js";
+
 export const VIEWS = Object.freeze({
   today: "Today — the phone app's home screen (not on a computer): the call, key levels, next event, alerts, Jack's briefing",
   pulse: "Market Pulse — the board, breadth, sector rotation, sentiment",
@@ -29,13 +31,19 @@ const SYMBOL = /^[A-Z][A-Z0-9.\-^=]{0,11}$/;
 const ID = /^[A-Za-z0-9_\-:.]{1,80}$/;
 
 const SIDES = ["left", "right", "full"];
+const SCROLLS = ["up", "down", "top", "bottom"];
 const PANELS = ["alerts", "notes", "memory", "settings"]; // these open over the page, on no side
 
 export const DESK_TOOLS = Object.freeze([
   {
     name: "open_view",
     description: `Open a part of the Overwatch app for the trader when they ask ("show me the calendar", "pull up the scoreboard", "take me to my alerts", "put the news on the right"). Views: ${Object.entries(VIEWS).map(([k, v]) => `${k} (${v})`).join("; ")}.`,
-    input_schema: { type: "object", properties: { view: { type: "string", enum: Object.keys(VIEWS) }, side: { type: "string", enum: SIDES, description: "Computers only, when they name a side of split view. full closes split view and shows just this" } }, required: ["view"] },
+    input_schema: { type: "object", properties: { view: { type: "string", enum: Object.keys(VIEWS) }, side: { type: "string", enum: SIDES, description: "Computers only, when they name a side of split view. full closes split view and shows just this" }, section: { type: "string", description: "A part of that page to scroll to once it's open, when they name one (\"internals regime\")" } }, required: ["view"] },
+  },
+  {
+    name: "scroll_page",
+    description: "Scroll the page they're looking at: to a section by its title from nav.sections (\"scroll down to the internals regime\", \"show me the standings\"), or up, down, to the top or to the bottom. For a section on a page that isn't on screen, use open_view with section instead.",
+    input_schema: { type: "object", properties: { section: { type: "string", description: "A title from nav.sections" }, to: { type: "string", enum: SCROLLS }, side: { type: "string", enum: ["left", "right"], description: "Split view only, when they name a side" } } },
   },
   {
     name: "set_instrument",
@@ -117,7 +125,25 @@ export function runDeskTool(name, input, { context, lead, handoff }) {
       if (view === "today" && context?.nav?.today === false) return fail("Today is only in the phone app. On a computer, open pulse for the board or lab-thesis for the call.");
       const side = SIDES.includes(args.side) && !PANELS.includes(view) ? args.side : "";
       if (side && side !== "full" && !context?.nav?.canSplit) return fail("This screen is too narrow for split view. Open it without a side.");
-      return done({ action: "view", view, ...(side && { side }) }, `Opened ${VIEWS[view].split(" — ")[0]}${side === "full" ? " full screen" : side ? ` on the ${side}` : ""}.`);
+      const section = PANELS.includes(view) ? "" : str(args.section, 60);
+      return done({ action: "view", view, ...(side && { side }), ...(section && { section }) }, `Opened ${VIEWS[view].split(" — ")[0]}${side === "full" ? " full screen" : side ? ` on the ${side}` : ""}${section ? ` and scrolling to "${section}" if that page has it` : ""}.`);
+    }
+    case "scroll_page": {
+      const listed = context?.nav?.sections;
+      const sides = Array.isArray(listed) ? { "": listed } : { left: listed?.left || [], right: listed?.right || [] };
+      const split = !Array.isArray(listed) && Boolean(listed);
+      const side = split && ["left", "right"].includes(args.side) ? args.side : "";
+      const asked = str(args.section, 80);
+      if (!asked) {
+        if (!SCROLLS.includes(args.to)) return fail("Say where to scroll: a section, or up, down, top or bottom.");
+        return done({ action: "scroll", to: args.to, ...(side && { side }) }, "Scrolled.");
+      }
+      for (const [s, titles] of Object.entries(sides)) {
+        if (side && s !== side) continue;
+        const section = matchSection(asked, titles.map((t) => str(t, 60)));
+        if (section) return done({ action: "scroll", section, ...(s && { side: s }) }, `Scrolled to ${section}.`);
+      }
+      return fail(`"${asked}" isn't on screen. On screen: ${Object.entries(sides).map(([s, t]) => `${s ? `${s}: ` : ""}${t.map((x) => str(x, 60)).join(", ") || "nothing"}`).join("; ")}. If it's on another page, use open_view with that section.`);
     }
     case "set_instrument": {
       const symbol = str(args.symbol, 12).toUpperCase();
