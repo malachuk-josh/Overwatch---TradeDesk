@@ -518,7 +518,7 @@ async function status(req, uid) {
     loggedBook = Date.now();
     const sum = (list) => Math.round(list.reduce((s, v) => s + (v || 0), 0) * 100) / 100;
     const closed = state.trades.filter((t) => t.status === "closed");
-    console.log("paper desk book:", JSON.stringify({ since: new Date(state.startedAt).toISOString(), closedAll: sum(closed.map((t) => t.pnl)), closedToday: sum((Object.values(profitDays(state)[today] || {})).flat()), open: state.trades.filter(isOpen).map((t) => [t.bot, t.contract, t.qty, t.entry, prices[t.contract]?.last ?? null, openProfit(t, prices)]) }));
+    console.log("paper desk book:", JSON.stringify({ since: new Date(state.startedAt).toISOString(), closedAll: sum(closed.map((t) => t.pnl)), byBot: Object.fromEntries([...new Set(closed.map((t) => t.bot))].map((id) => [id, sum(closed.filter((t) => t.bot === id).map((t) => t.pnl))])), closedToday: sum((Object.values(profitDays(state)[today] || {})).flat()), open: state.trades.filter(isOpen).map((t) => [t.bot, t.contract, t.qty, t.entry, prices[t.contract]?.last ?? null, openProfit(t, prices)]) }));
   }
   return {
     owner, account: worth,

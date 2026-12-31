@@ -49,18 +49,24 @@ const closedOf = (state, bot) => state.trades.filter((t) => t.status === "closed
 /**
  * What the account is worth now, how far that is from the close before its latest session, and the line
  * between the two: { value, change, changePct, day, line }. `info` and `history` are Alpaca's own records.
+ * Its history can count a deposit twice (this account's reads $1,000,000 high), so a history far from what the
+ * account is worth is moved back by the round amount it's out by, and anything still far off is left out.
  */
 export function accountValue(info, history, dayOf) {
   const value = Number(info?.equity);
   if (!(value > 0)) return null;
-  const seen = (history?.equity || []).map((v, i) => ({ v: Number(v), t: history.timestamp?.[i] })).filter((p) => p.v > 0);
+  const near = (v) => Math.abs(v / value - 1) < 0.2;
+  const all = (history?.equity || []).map((v, i) => ({ v: Number(v), t: history.timestamp?.[i] })).filter((p) => p.v > 0);
+  const last = all.at(-1)?.v;
+  const extra = last && !near(last) ? Math.round((last - value) / 100_000) * 100_000 : 0;
+  const seen = all.map((p) => ({ ...p, v: p.v - extra })).filter((p) => near(p.v));
   // A new account has no earlier close, so its first value stands in.
-  const base = [history?.base_value, seen[0]?.v, info.last_equity].map(Number).find((v) => v > 0) || value;
+  const base = [history?.base_value, history?.base_value - extra, info.last_equity, seen[0]?.v].map(Number).find(near) || value;
   const every = Math.ceil(seen.length / 60);
   return {
     value: round(value), change: round(value - base), changePct: round((value / base - 1) * 100),
     day: seen.length ? dayOf(seen.at(-1).t) : null,
-    line: [base, ...seen.filter((_, i) => i % every === 0).map((p) => p.v), value].map(round),
+    line: [base, ...seen.filter((_, i) => i % every === 0).map((p) => p.v), value].map((v) => round(v)),
   };
 }
 

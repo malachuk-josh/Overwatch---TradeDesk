@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, standings } from "../api/_paperLogic.js";
+import { accountValue, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, standings } from "../api/_paperLogic.js";
 
 const price = { bid: 99.99, ask: 100.01, last: 100 };
 const long = { side: "long", symbol: "SPY", stop: 99, target: 102 };
@@ -133,5 +133,20 @@ describe("scalper bars", () => {
   });
   it("keeps the lone last half hour of the day", () => {
     expect(hourBars(half(13), etOf, T0 + 13 * 1800)).toHaveLength(7);
+  });
+});
+
+describe("the account's balance", () => {
+  const day = () => "2026-12-31";
+  const info = { equity: "1009009.55", last_equity: "0" };
+  it("isn't thrown off when Alpaca's history counts the deposit twice", () => {
+    const history = { timestamp: [1, 2, 3], equity: [2000000, 2004000, 2008950], base_value: 1000000 };
+    expect(accountValue(info, history, day)).toEqual({ value: 1009009.55, change: 9009.55, changePct: 0.9, day: "2026-12-31", line: [1000000, 1000000, 1004000, 1008950, 1009009.55] });
+    // The next session's "close before" can carry the same extra million.
+    expect(accountValue({ equity: "1010009.55", last_equity: "1009009.55" }, { ...history, equity: [2009100, 2010000], base_value: 2009009.55 }, day)).toMatchObject({ change: 1000, line: [1009009.55, 1009100, 1010000, 1010009.55] });
+  });
+  it("still gives the balance and the change when there is no history", () => {
+    expect(accountValue({ equity: "1010009.55", last_equity: "1009009.55" }, null, day)).toMatchObject({ value: 1010009.55, change: 1000, day: null });
+    expect(accountValue({}, null, day)).toBeNull();
   });
 });
