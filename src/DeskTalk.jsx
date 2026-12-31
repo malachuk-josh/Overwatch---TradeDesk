@@ -32,6 +32,7 @@ import X from "lucide-react/dist/esm/icons/x.mjs";
 import Keyboard from "lucide-react/dist/esm/icons/keyboard.mjs";
 import ChevronDown from "lucide-react/dist/esm/icons/chevron-down.mjs";
 import RotateCcw from "lucide-react/dist/esm/icons/rotate-ccw.mjs";
+import { deskMemory } from "./memory.jsx";
 import { PERSONAS } from "./personas.js";
 import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
@@ -51,6 +52,7 @@ const HANDS_FREE_IDLE_MS = (globalThis.matchMedia?.("(pointer:fine)").matches ? 
 // On the device's recognition, hands-free reopens the mic this long after a lead stops talking, so
 // the tail of their voice isn't heard as you.
 const REOPEN_DELAY_MS = 300;
+const LEARN_AFTER_MS = 5 * 60 * 1000;
 const MODE_KEY = "overwatch:talk:mode";
 
 const stored = (key, fallback) => {
@@ -145,6 +147,10 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const [view, setView] = useState("hidden");
   // Voice check: what this device actually reports, so a silent desk can be diagnosed from a screenshot.
   const [checkOpen, setCheckOpen] = useState(false);
+  // Off the record: the desk still knows you, but keeps nothing from what's said while this is on.
+  const [offRecord, setOffRecord] = useState(false);
+  const offRecordRef = useRef(false);
+  offRecordRef.current = offRecord;
   const [voiceError, setVoiceError] = useState(null);
   const [lastTurn, setLastTurn] = useState(null);
 
@@ -219,6 +225,17 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       cancelled = true;
     };
   }, [signedIn, setup, getToken]);
+
+  // The conversation went quiet or ended: the server updates its notes about you, if there's anything new.
+  // Also on opening the app, for a conversation that ended by closing it.
+  const learnTimer = useRef(null);
+  const learn = useCallback((wait = 0) => {
+    clearTimeout(learnTimer.current);
+    learnTimer.current = setTimeout(() => deskMemory(getToken, "learn", {}).catch(() => { /* kept for next time */ }), wait);
+  }, [getToken]);
+  useEffect(() => {
+    if (setup?.chat) learn();
+  }, [setup, learn]);
 
   const settle = useCallback(() => {
     if (speaker.current?.busy() || streamOpen.current) return;
@@ -329,6 +346,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   async function send(text, forLead = leadRef.current, handoff) {
     const clean = text.trim();
     if (!(clean || handoff) || !signedIn) return;
+    learn(LEARN_AFTER_MS);
     setError(null);
     setHint(null);
     // Only an open mic on the listening service (echo-cancelled) may keep listening while a lead
@@ -375,7 +393,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       const res = await fetch("/api/voice?op=chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ lead: forLead, text: clean, handoff, history, context, interruptedAfter, localTime: localTime() }),
+        body: JSON.stringify({ lead: forLead, text: clean, handoff, offRecord: offRecordRef.current, history, context, interruptedAfter, localTime: localTime() }),
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));
@@ -745,6 +763,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
 
   function end() {
     hush();
+    learn();
     setView("hidden");
   }
 
@@ -919,12 +938,14 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                 <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); store("overwatch:talk:speak", e.target.checked); if (!e.target.checked) speaker.current?.stop(); }} /> Speak replies</label>
                 <span className="talk-voice">{voiceLabel}</span>
                 {turns.length > 0 && (
-                  <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { speaker.current?.stop(); if (streamOpen.current) ignoreReply.current = true; setTurns([]); }}>
+                  <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { speaker.current?.stop(); if (streamOpen.current) ignoreReply.current = true; setTurns([]); learn(); }}>
                     <RotateCcw size={12} /> New conversation
                   </button>
                 )}
               </div>
 
+              <label className="talk-prefs"><input type="checkbox" checked={offRecord} onChange={(e) => setOffRecord(e.target.checked)} /> Off the record (nothing you say is remembered)</label>
+              <button type="button" className="btn btn-ghost btn-sm talk-check-toggle" onClick={() => { setView("bar"); onAction?.({ action: "view", view: "memory" }); }}>Memory</button>
               <button type="button" className="btn btn-ghost btn-sm talk-check-toggle" aria-expanded={checkOpen} onClick={() => setCheckOpen((v) => !v)}>
                 {checkOpen ? "Hide voice check" : "Voice check"}
               </button>

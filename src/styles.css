@@ -1663,6 +1663,20 @@ body.talk-on .toasts{bottom:92px}
 .talk-check dt{color:var(--muted)}
 .talk-check dd{margin:0;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:11px;overflow-wrap:anywhere}
 
+/* ---------- Memory (Settings) ---------- */
+.mem{display:flex;flex-direction:column;gap:12px;font-size:12.5px;line-height:1.5}
+.mem p{margin:0;color:var(--muted)}
+.mem h3{margin:10px 0 0;font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.mem progress{width:100%;height:6px;accent-color:var(--brass)}
+.mem-item{display:flex;flex-direction:column;gap:5px}
+.mem-item label{color:var(--text)}
+.mem-row{display:flex;gap:6px;align-items:flex-start}
+.mem .bd-in{flex:1;min-width:0;font-size:13px}
+.mem textarea.bd-in{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;color:var(--text);font-family:inherit;resize:none;field-sizing:content;min-height:38px;line-height:1.45}
+.mem-done{color:var(--bull)}
+.mem-add select.bd-in{flex:0 1 40%}
+@media(max-width:760px){.mem{padding-bottom:190px}.mem .bd-in{font-size:16px}} /* clear of the talk bar and the nav */
+
 /* ---------- promo video ---------- */
 /* Signed-out visitors: one quiet line under the header inviting them to the 53-second promo. */
 .promo-hint{

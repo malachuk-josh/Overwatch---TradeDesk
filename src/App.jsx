@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
+import Bookmark from "lucide-react/dist/esm/icons/bookmark.mjs";
 import Activity from "lucide-react/dist/esm/icons/activity.mjs";
 import Trophy from "lucide-react/dist/esm/icons/trophy.mjs";
 import Bell from "lucide-react/dist/esm/icons/bell.mjs";
@@ -62,6 +63,7 @@ import Upload from "lucide-react/dist/esm/icons/upload.mjs";
 import { PERSONAS } from "./personas.js";
 // The voice desk is always on (a tap must start the mic synchronously), so it loads with the app —
 // as its own chunk, see vite.config.js.
+import { MemoryTab } from "./memory.jsx";
 import DeskTalk, { HeaderTalkButton, NavTalkButton } from "./DeskTalk.jsx";
 import { BiasStrip, BriefingPlayer, LeadMark, LevelProvider, LevelSheet, TickPrice, TodayTab, TrackRecordCard, briefingFrom, primeBriefing, useLevelSheet } from "./home.jsx";
 import { currentCall, etClock } from "./homeLogic.js";
@@ -5978,6 +5980,8 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
   const [confirmReset, setConfirmReset] = useState(false);
   // Drawer sections: the desk controls (watchlist, danger zone) and the Meet the Team persona guide.
   const [view, setView] = useState("desk");
+  // Opened for one section ("memory") from the conversation or by a desk lead.
+  useEffect(() => { if (open === "memory") setView("memory"); }, [open]);
   const [dragIndex, setDragIndex] = useState(null);
   const [overIndex, setOverIndex] = useState(null);
   const drawerRef = useRef(null);
@@ -6120,7 +6124,12 @@ const SettingsDrawer = ({ open, onClose, watchlist, setWatchlist, onClearHistory
           <button role="tab" aria-selected={view === "team"} className={view === "team" ? "on" : ""} onClick={() => setView("team")}>
             <UserRound size={13} /> Meet the Team
           </button>
+          <button role="tab" aria-selected={view === "memory"} className={view === "memory" ? "on" : ""} onClick={() => setView("memory")}>
+            <Bookmark size={13} /> Memory
+          </button>
         </div>
+
+        {view === "memory" && <MemoryTab signedIn={!CLERK_ENABLED || Boolean(auth?.signedIn)} getToken={auth?.getToken} />}
 
         {view === "team" && (
           <>
@@ -8237,6 +8246,7 @@ export default function Overwatch() {
         else if (a.view === "alerts") setAlertsOpen(true);
         else if (a.view === "notes") setNotesOpen(true);
         else if (a.view === "settings") setSettingsOpen(true);
+        else if (a.view === "memory") setSettingsOpen("memory");
         break;
       }
       case "instrument":

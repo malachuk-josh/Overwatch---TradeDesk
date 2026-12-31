@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   build: {
+    minify: "terser", // about 2% smaller over the wire than the default; the bundle has a hard limit
     rollupOptions: {
       output: {
         // Keep stable framework/auth code in long-lived cacheable chunks and leave the frequently
