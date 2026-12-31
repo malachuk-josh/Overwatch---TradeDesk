@@ -59,6 +59,11 @@ library (never a cloned voice) and caches the pick in Redis for a day. Jack uses
 (`CHOSEN_VOICES`) when the library has it. A lead's own
 `ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
 
+An iPhone page that declares its sound "playback" (`setAudioSession` in `src/voice/listeners.js`, which gets the
+voices past the silent switch) is refused the microphone, so it's set to "play-and-record" before the mic is asked
+for and while one is open or held. Set it only through that function. On a computer, three near-silent seconds
+make the listener try the other microphones and keep the one that hears you (`openSpares`).
+
 `status` opens a real Deepgram connection (`api/_deepgram.js`, at most every ten minutes) and logs the answer;
 if Deepgram refuses it, the app uses the browser's own recognition.
 

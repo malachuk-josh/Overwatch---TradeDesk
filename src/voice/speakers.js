@@ -2,36 +2,8 @@
 //   CloudSpeaker   the lead's own ElevenLabs voice, fetched sentence by sentence through
 //                  /api/voice?op=tts and played back to back on one AudioContext.
 //   BrowserSpeaker the device's built-in voice, tuned per lead so they still sound like five people.
+import { setAudioSession } from "./listeners.js";
 import { normalizeForSpeech } from "./normalize.js";
-
-/** A tenth of a second of silence, played on the first tap to unlock audio on phones. */
-export function silentWav() {
-  const samples = 4410;
-  const buf = new ArrayBuffer(44 + samples * 2);
-  const v = new DataView(buf);
-  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, "RIFF"); v.setUint32(4, 36 + samples * 2, true); str(8, "WAVE"); str(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true);
-  v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, samples * 2, true);
-  let bin = "";
-  new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
-  return `data:audio/wav;base64,${btoa(bin)}`;
-}
-
-/**
- * iPhone's ring/silent switch mutes Web Audio and the built-in voice unless the page declares it is
- * playing media, not alert sounds. Safari 16.4+ exposes that as navigator.audioSession; elsewhere
- * this does nothing. Call from a tap.
- */
-export function primeAudioSession() {
-  try {
-    if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
-      navigator.audioSession.type = "playback";
-    }
-  } catch {
-    // older Safari, or a browser without the Audio Session API
-  }
-}
 
 const authHeaders = async (getToken) => {
   const token = await getToken?.().catch(() => null);
@@ -48,7 +20,6 @@ export class CloudSpeaker {
   constructor(opts) {
     this.opts = opts; // { lead, getToken, onStart, onIdle, onError }
     this.ctx = null;
-    this.audio = null;
     this.current = null;
     this.queue = [];
     this.playing = false;
@@ -65,24 +36,14 @@ export class CloudSpeaker {
     return this.ctx;
   }
 
-  hasWebAudio() {
-    return typeof window !== "undefined" && Boolean(window.AudioContext || window.webkitAudioContext);
-  }
-
   unlock() {
-    primeAudioSession();
-    if (this.hasWebAudio()) {
-      const ctx = this.context();
-      ctx.resume().catch(() => {});
-      const src = ctx.createBufferSource();
-      src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-      src.connect(ctx.destination);
-      src.start();
-      return;
-    }
-    if (!this.audio) this.audio = new Audio();
-    this.audio.src = silentWav();
-    this.audio.play().catch(() => {});
+    setAudioSession("playback");
+    const ctx = this.context();
+    ctx.resume().catch(() => {});
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    src.connect(ctx.destination);
+    src.start();
   }
 
   /** A short "Mm." in this lead's voice while the reply is being written. */
@@ -168,16 +129,14 @@ export class CloudSpeaker {
     const done = () => {
       if (gen === this.generation) this.next(gen);
     };
-    if (this.hasWebAudio()) {
-      try {
-        await this.playBuffer(data, gen, item.filler ? null : item.text, done);
-        return;
-      } catch {
-        // this browser couldn't decode it: fall back to an <audio> element for this sentence
-      }
+    try {
+      await this.playBuffer(data, gen, item.filler ? null : item.text, done);
+    } catch {
+      // this browser couldn't decode it: say so and carry on with the next sentence
       if (gen !== this.generation) return;
+      if (!item.filler) this.opts.onError?.();
+      this.next(gen);
     }
-    this.playElement(data, item.filler ? null : item.text, done, gen);
   }
 
   async playBuffer(data, gen, text, done) {
@@ -208,22 +167,6 @@ export class CloudSpeaker {
     src.start(t);
   }
 
-  playElement(data, text, done, gen) {
-    const url = URL.createObjectURL(new Blob([data], { type: "audio/mpeg" }));
-    if (!this.audio) this.audio = new Audio();
-    const a = this.audio;
-    a.src = url;
-    a.onended = a.onerror = () => {
-      URL.revokeObjectURL(url);
-      done();
-    };
-    if (text !== null) this.lastHeard = text;
-    this.opts.onStart?.();
-    a.play().catch(() => {
-      if (gen === this.generation) done();
-    });
-  }
-
   stop() {
     this.generation++;
     for (const q of this.queue) q.abort.abort();
@@ -243,10 +186,6 @@ export class CloudSpeaker {
         // already stopped
       }
       this.current = null;
-    }
-    if (this.audio) {
-      this.audio.pause();
-      this.audio.removeAttribute("src");
     }
   }
 
@@ -292,7 +231,7 @@ export class BrowserSpeaker {
   }
 
   unlock() {
-    primeAudioSession();
+    setAudioSession("playback");
     if (typeof speechSynthesis === "undefined") return;
     speechSynthesis.getVoices();
     // Safari can sit "paused" after the app was backgrounded; nothing queued will play until resumed.
@@ -349,7 +288,7 @@ export class BrowserSpeaker {
         if (finished || !this.live.has(u)) return;
         done();
         speechSynthesis.cancel();
-        this.opts.onError?.("The device voice stalled without speaking. Adding ElevenLabs voices fixes this on iPhone.");
+        this.opts.onError?.("The device voice stalled without speaking.");
       }, 4000 + text.length * 110);
     };
     u.onend = done;
