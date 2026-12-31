@@ -1932,3 +1932,27 @@ body.talk-on .toasts{bottom:92px}
 .ptr.ready{color:var(--text);border-color:var(--brass)}
 /* The app draws its own pull indicator, so the browser's own pull-to-refresh stays out of the way. */
 @media(max-width:760px){html,body{overscroll-behavior-y:contain}}
+
+/* ---- Bots: the paper trading contest ---- */
+.bots{display:flex;flex-direction:column;gap:14px;min-width:0}
+.bots-pad{padding:16px;min-width:0}
+.bots-pad h3{font-size:15px;margin:0 0 4px}
+.bots-pad p{font-size:12.5px;line-height:1.55;color:var(--muted);margin:0}
+.bots-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.bots-pad .bots-warn{margin-top:10px;padding:9px 12px;border:1px solid rgba(219,167,85,.45);border-radius:9px;color:var(--text)}
+.bots-ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.bots-scroll{overflow-x:auto;margin:12px -16px 0;padding:0 16px}
+.bots-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bots-table th{font-size:11px;font-weight:600;color:var(--muted);text-align:right;padding:6px 10px}
+.bots-table td{text-align:right;padding:9px 10px;border-top:1px solid var(--line);color:var(--text)}
+.bots-table th:first-child,.bots-table td:first-child{text-align:left;padding-left:0;position:sticky;left:0;background:var(--panel)}
+.bots-name{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.bot-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:50%;font-size:12px;font-weight:700;color:var(--muted);background:var(--panel2);border:1px solid var(--line2)}
+.bots .up{color:var(--bull)}.bots .down{color:var(--bear)}
+.bots-pad .bots-foot{font-size:11.5px;margin-top:8px}
+.bots-row{display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
+.bots-pad h3+.bots-row{border-top:none}
+.bots-row>div{flex:1;min-width:0}
+.bots-row .chip{margin-left:6px}
+.bots-res{float:right;font-weight:700;font-variant-numeric:tabular-nums}
+@media (hover:none),(pointer:coarse){.bots-ctl .btn{min-height:44px}}

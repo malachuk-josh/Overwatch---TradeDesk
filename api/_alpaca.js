@@ -1,0 +1,107 @@
+// Alpaca paper trading, over plain HTTP. The address is a constant on purpose: nothing in this app can
+// reach Alpaca's live-money endpoint, whatever keys are configured.
+const PAPER = "https://paper-api.alpaca.markets";
+const DATA = "https://data.alpaca.markets";
+
+/**
+ * Two paper accounts keep the bots honest. Alpaca nets positions per account and refuses opposing
+ * bracket orders on one symbol, so longs use the first account and shorts the second. With only the
+ * first configured, a trade against another bot's open position is skipped.
+ */
+export function accounts(env = process.env) {
+  const a = { id: "a", key: env.ALPACA_PAPER_KEY, secret: env.ALPACA_PAPER_SECRET };
+  const b = { id: "b", key: env.ALPACA_PAPER_KEY_SHORTS, secret: env.ALPACA_PAPER_SECRET_SHORTS };
+  return { a: a.key && a.secret ? a : null, b: b.key && b.secret ? b : null };
+}
+
+async function call(account, url, { method = "GET", body } = {}) {
+  const res = await fetch(url, {
+    method,
+    headers: {
+      "APCA-API-KEY-ID": account.key,
+      "APCA-API-SECRET-KEY": account.secret,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* a non-JSON error page */ }
+  if (!res.ok) {
+    throw Object.assign(new Error(`Alpaca ${res.status}: ${String(data?.message || "request failed").slice(0, 160)}`), { status: res.status });
+  }
+  return data;
+}
+
+const trading = (account, path, options) => call(account, `${PAPER}${path}`, options);
+const orNull = (promise) => promise.catch((error) => { if (error.status === 404) return null; throw error; });
+
+export const getClock = (account) => trading(account, "/v2/clock");
+export const getAccount = (account) => trading(account, "/v2/account");
+export const getOrder = (account, id) => trading(account, `/v2/orders/${encodeURIComponent(id)}?nested=true`);
+export const cancelOrder = (account, id) => orNull(trading(account, `/v2/orders/${encodeURIComponent(id)}`, { method: "DELETE" }))
+  .catch((error) => { if (error.status !== 422) throw error; }); // 422: already finished, nothing to cancel
+export const findOrder = async (account, clientId) => {
+  const order = await orNull(trading(account, `/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(clientId)}`));
+  return order ? getOrder(account, order.id) : null;
+};
+
+const cents = (v) => String(Math.round(Number(v) * 100) / 100);
+
+/** Market entry with the stop and target resting at the broker. "gtc" keeps them working overnight. */
+export const placeBracket = (account, t) => trading(account, "/v2/orders", {
+  method: "POST",
+  body: {
+    symbol: t.symbol, qty: String(t.qty), side: t.side === "long" ? "buy" : "sell",
+    type: "market", time_in_force: "gtc", order_class: "bracket", client_order_id: t.id,
+    take_profit: { limit_price: cents(t.target) }, stop_loss: { stop_price: cents(t.stop) },
+  },
+});
+
+export const placeClose = (account, t, qty, clientId) => trading(account, "/v2/orders", {
+  method: "POST",
+  body: { symbol: t.symbol, qty: String(qty), side: t.side === "long" ? "sell" : "buy", type: "market", time_in_force: "day", client_order_id: clientId },
+});
+
+/** Live prices by symbol: { bid, ask, last }. A symbol with nothing recent is left out. */
+export async function livePrices(account, symbols, now = Date.now()) {
+  const q = `symbols=${symbols.join(",")}&feed=iex`;
+  const [quotes, trades] = await Promise.all([
+    call(account, `${DATA}/v2/stocks/quotes/latest?${q}`),
+    call(account, `${DATA}/v2/stocks/trades/latest?${q}`),
+  ]);
+  const out = {};
+  for (const symbol of symbols) {
+    const quote = quotes?.quotes?.[symbol];
+    const trade = trades?.trades?.[symbol];
+    const last = Number(trade?.p);
+    if (!(last > 0) || !(now - Date.parse(trade.t) < 20 * 60_000)) continue;
+    // One exchange's quote can be empty or very wide. Then the last trade is the better price.
+    const bid = Number(quote?.bp), ask = Number(quote?.ap);
+    const sane = bid > 0 && ask >= bid && (ask - bid) / last < 0.003 && Math.abs((ask + bid) / 2 - last) / last < 0.005;
+    out[symbol] = sane ? { bid, ask, last } : { bid: last, ask: last, last };
+  }
+  return out;
+}
+
+/** Regular-session 30-minute bars, oldest first, for the last `days` calendar days. */
+export async function sessionBars(account, symbols, days, etOf, now = Date.now()) {
+  const out = Object.fromEntries(symbols.map((s) => [s, []]));
+  const start = new Date(now - days * 86_400_000).toISOString();
+  let page = "";
+  for (let i = 0; i < 5; i += 1) {
+    const data = await call(account, `${DATA}/v2/stocks/bars?symbols=${symbols.join(",")}&timeframe=30Min&feed=iex&adjustment=split&limit=10000&start=${start}&end=${new Date(now).toISOString()}${page}`);
+    for (const symbol of symbols) {
+      for (const b of data?.bars?.[symbol] || []) {
+        const t = Math.floor(Date.parse(b.t) / 1000);
+        const et = etOf(t);
+        const minute = et.hour * 60 + et.minute;
+        if (minute >= 570 && minute < 960) out[symbol].push({ t, o: b.o, h: b.h, l: b.l, c: b.c });
+      }
+    }
+    if (!data?.next_page_token) break;
+    page = `&page_token=${encodeURIComponent(data.next_page_token)}`;
+  }
+  return out;
+}

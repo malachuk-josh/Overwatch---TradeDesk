@@ -11,6 +11,7 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /api/archive/ingest.js    POST — authenticated newsletter ingest
 /api/archive/index.js     GET  — list archived newsletters (metadata)
 /api/archive/[id].js      GET  — serve stored HTML as standalone page
+/api/paper.js             Paper trading bots: scheduled run + status (see below)
 /api/voice.js             Voice desk: talk to the desk leads (op-routed; see below)
 /src/personas.js          The five desk leads as the app shows them: name, style, mark, colour
 /api/_personas.js         The same leads plus their character prompts (server-only, import-only)
@@ -86,10 +87,26 @@ groups and the Settings baskets. A picked symbol the board isn't quoting is quot
 
 ### Thesis Lab layout
 
-The Lab opens on Thesis (then Algo). With a thesis on screen the setup folds to a one-line
+The Lab opens on Thesis (then Algo, Bots). With a thesis on screen the setup folds to a one-line
 bar (`.tb-bar`) so the call comes first; "Change setup" opens the builder. The option pricer is a
 collapsed card: call or put, strike and expiry up front, the model inputs and Greeks under Advanced.
 Keep new setup controls inside the builder and summarise them in the bar.
+
+### Bots: the paper trading contest (`/api/paper`)
+
+The five desk leads, the VIX Range scalper and a coin flip each trade $25,000 of fake money at Alpaca,
+shown in the Lab's Bots tab (`src/bots.jsx`). Vercel Schedules calls `GET /api/paper` every 15 minutes
+in market hours (`schedules` in `vercel.json`, with `CRON_SECRET`; runs can start 15 minutes late on
+Hobby). A run settles open trades, closes what's out of time, then takes new ones.
+
+- `api/_alpaca.js` can only reach the paper address. Keep it a constant.
+- `api/_paperLogic.js` holds every rule: sizing, limits, refusals, scoring. The model only proposes a
+  direction, stop and target. Changing a rule, a lead's prompt or the model changes the experiment, so
+  start the record over from the Bots tab afterwards.
+- State is saved before each order and orders carry our own id, so a run that dies is resumed, never
+  repeated. Trades are flat 40 minutes before the close.
+- Alpaca nets positions and refuses opposing brackets on one symbol, so shorts use a second account.
+- Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser
 
@@ -152,6 +169,8 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `DEEPGRAM_API_KEY` | Listening service (optional — the browser's own recognition without it). Hands-free with it lets you talk over a lead |
 | `FINNHUB_API_KEY` | Real-time US equity/ETF quotes (optional — delayed scanner/Yahoo without it) |
 | `CRON_SECRET` | Bearer token Vercel sends to `GET /api/desk?op=algocron` |
+| `ALPACA_PAPER_KEY` / `ALPACA_PAPER_SECRET` | Alpaca **paper** account for the bots (longs, prices, and shorts if there is no second account) |
+| `ALPACA_PAPER_KEY_SHORTS` / `ALPACA_PAPER_SECRET_SHORTS` | Second paper account for shorts (optional; without it conflicting trades are skipped) |
 | `CLERK_SECRET_KEY` | Verify signed-in sessions on protected ops |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key for the Vite client |
 

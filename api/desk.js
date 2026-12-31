@@ -4385,3 +4385,14 @@ export default async function handler(req, res) {
 }
 
 export const config = { api: { bodyParser: { sizeLimit: "384kb" } } };
+
+// For the paper-trading bots (api/paper.js): the same feeds and the same scalper rules the app shows.
+export const deskSnapshot = async () => {
+  const [market, news, points] = await Promise.all([fetchMarket(), fetchNews(), fetchPoints()]);
+  return {
+    market: attachQuality("market", market),
+    news: attachQuality("news", news),
+    points: attachQuality("points", points),
+  };
+};
+export { ALGO_CRON_DEFAULTS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson };
