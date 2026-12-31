@@ -8035,6 +8035,7 @@ export default function Overwatch() {
         thesisBlocked: generateBlockedReason
           || (!anyData ? "the desk feeds haven't synced yet" : thesis.status === "loading" ? "a build is already running" : ""),
       },
+      alerts: alerts.slice(-20).map(({ symbol, level, dir, label, by, triggered }) => ({ symbol, level, dir, label, by, triggered })),
       board: (market.data?.tickers || []).filter((x) => x?.symbol && !hiddenSymbols.has(x.symbol)).slice(0, 30)
         .map((x) => ({ s: x.symbol, px: num(x.price), chg: num(x.changePct) })),
       sectors: (market.data?.sectors || []).slice(0, 11).map((x) => ({ n: x.name, chg: num(x.changePct) })),

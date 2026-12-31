@@ -4395,4 +4395,4 @@ export const deskSnapshot = async () => {
     points: attachQuality("points", points),
   };
 };
-export { ALGO_CRON_DEFAULTS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson };
+export { fetchSectorRotation, fetchStockLevels, ALGO_CRON_DEFAULTS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson };

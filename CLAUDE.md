@@ -18,6 +18,7 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /src/homeLogic.js         Pure logic for Today, the bias strip, the briefing and the track record
 /src/home.jsx             Those screens: TodayTab, BiasStrip, LevelSheet, BriefingPlayer, TrackRecordCard
 /api/_deskTools.js        The app actions the desk leads can take by voice (import-only)
+/api/_deskReads.js        What the leads can look up by voice: paper trading, feeds, Library (import-only)
 /src/DeskTalk.jsx         Always-on voice layer (live bar + panel, nav mic) + /src/voice/ audio engine
 ```
 
@@ -53,6 +54,14 @@ change the Lab instrument, open a saved thesis or brief, arm an alert, pin a not
 thesis, switch theme, hand off to another lead). The server checks every call against the `nav`
 section of the snapshot the app sends with each turn and streams accepted ones as `action` events;
 `talkActionsRef` in `App.jsx` carries them out. A new tool needs both halves.
+
+The leads can also read the app: `api/_deskReads.js` gives them the paper trading contest, the live feeds, the
+Library, letters, algorithm signals and saved settings, from the same records the screens use. It is read-only and
+runs on the server. When a screen gains data worth asking about, add it there. The snapshot stays small.
+
+The desk shares one conversation. Each reply carries who said it (`by`), and `sanitizeHistory` shows a lead what the
+others said as lines they overheard, never as their own words. A hand-off sends the next lead a turn with `handoff`
+(who passed the trader over), so they speak first; they can't pass the trader straight on.
 
 With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
 library (never a cloned voice) and caches the pick in Redis for a day. Jack uses the voice the owner chose

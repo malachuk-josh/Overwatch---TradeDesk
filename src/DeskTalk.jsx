@@ -128,8 +128,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   termsRef.current = terms;
 
   const [lead, setLead] = useState(DEFAULT_LEAD);
-  // One thread per desk lead, so switching from Jack to Mike and back picks up where you were.
-  const [threads, setThreads] = useState({});
+  // One conversation for the whole desk. Each reply carries who said it (`by`), so a lead you're put
+  // through to has heard everything so far.
+  const [turns, setTurns] = useState([]);
   const [status, setStatus] = useState("idle");
   const [interim, setInterim] = useState("");
   const [error, setError] = useState(null);
@@ -161,14 +162,13 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
   const voiceSource = setup?.tts ? setup.voices?.[lead] || "none" : "none";
   const cloudVoice = voiceSource !== "none";
   const name = PERSONAS[lead].name;
-  const turns = threads[lead] || [];
 
   // Everything an async callback (a listener event, a stream) reads goes through a ref, so a
   // hands-free utterance sent minutes after listening began still sees the current conversation.
   const leadRef = useRef(lead);
   leadRef.current = lead;
-  const threadsRef = useRef(threads);
-  threadsRef.current = threads;
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
   const speakRef = useRef(speak);
   speakRef.current = speak;
   const cloudVoiceRef = useRef(cloudVoice);
@@ -220,22 +220,18 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     };
   }, [signedIn, setup, getToken]);
 
-  const updateThread = useCallback((forLead, fn) => setThreads((all) => ({ ...all, [forLead]: fn(all[forLead] || []) })), []);
-
   const settle = useCallback(() => {
     if (speaker.current?.busy() || streamOpen.current) return;
     // A hand-off waits until the lead has finished their line ("Here's Mike."), then the next lead
-    // takes the conversation — and picks up the question if there was one.
+    // takes the conversation and speaks first.
     const h = pendingHandoff.current;
     if (h) {
       pendingHandoff.current = null;
-      pendingQuestion.current = h.question ? { text: h.question } : null;
+      pendingQuestion.current = { text: h.question, from: leadRef.current };
       setLead(h.lead);
-      // The new lead answers next; hands-free reopens the mic once they've finished.
-      if (pendingQuestion.current) {
-        setStatus("thinking");
-        return;
-      }
+      // Hands-free reopens the mic once they've finished.
+      setStatus("thinking");
+      return;
     }
     if (listener.current) {
       setStatus("listening");
@@ -322,25 +318,26 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     }
   }
 
-  async function send(text, via, forLead = leadRef.current) {
+  async function send(text, forLead = leadRef.current, handoff) {
     const clean = text.trim();
-    if (!clean || !signedIn) return;
+    if (!(clean || handoff) || !signedIn) return;
     setError(null);
     setHint(null);
     // Only an open mic on the listening service (echo-cancelled) may keep listening while a lead
     // answers; any other mic would hear the lead as you.
     if (listener.current && !(handsFreeRef.current && cloudListeningRef.current)) stopListening();
     // The history the lead sees is the whole of each reply, including any part you cut off.
-    const history = (threadsRef.current[forLead] || []).map((t) => ({ role: t.role === "trader" ? "user" : "assistant", text: `${t.text}${t.unheard}` }));
+    const history = turnsRef.current.slice(-40).map((t) => ({ role: t.role === "trader" ? "user" : "assistant", by: t.by, text: `${t.text}${t.unheard}` }));
     const replyId = nextId++;
-    updateThread(forLead, (t) => [...t, { id: nextId++, role: "trader", text: clean, unheard: "" }, { id: replyId, role: "lead", text: "", unheard: "", acts: [] }]);
+    const asked = handoff ? [] : [{ id: nextId++, role: "trader", text: clean, unheard: "" }];
+    setTurns((t) => [...t, ...asked, { id: replyId, role: "lead", by: forLead, text: "", unheard: "", acts: [] }]);
     setStatus("thinking");
     ignoreReply.current = false;
     if (speaker.current) speaker.current.lastHeard = "";
     const interruptedAfter = pendingInterrupt.current || undefined;
     pendingInterrupt.current = null;
 
-    const update = (fn) => updateThread(forLead, (t) => t.map((x) => (x.id === replyId ? fn(x) : x)));
+    const update = (fn) => setTurns((t) => t.map((x) => (x.id === replyId ? fn(x) : x)));
     // "Speak replies" means every reply, typed or spoken.
     const voiced = speakRef.current;
     const chunker = new SentenceChunker();
@@ -370,7 +367,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       const res = await fetch("/api/voice?op=chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ lead: forLead, text: clean, history, context, interruptedAfter, localTime: localTime() }),
+        body: JSON.stringify({ lead: forLead, text: clean, handoff, history, context, interruptedAfter, localTime: localTime() }),
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));
@@ -424,7 +421,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       setLastTurn({ ok: false, error: err instanceof Error ? err.message : "failed", at: clock() });
       setError(err instanceof Error ? err.message : "The desk couldn't answer just now.");
       // An empty reply bubble says nothing useful: drop it.
-      updateThread(forLead, (t) => t.filter((x) => x.id !== replyId || x.text || x.unheard || x.acts?.length));
+      setTurns((t) => t.filter((x) => x.id !== replyId || x.text || x.unheard || x.acts?.length));
     } finally {
       if (fillerTimer) clearTimeout(fillerTimer);
       streamOpen.current = false;
@@ -439,7 +436,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     const q = pendingQuestion.current;
     if (!q) return;
     pendingQuestion.current = null;
-    sendRef.current(q.text, "voice", lead);
+    sendRef.current(q.text, lead, q.from);
   }, [lead]);
 
   // Hands-free goes quiet after a few minutes with nobody talking. The clock restarts on your words
@@ -506,7 +503,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         resetIdle();
         if (continuous && !pushFallback) {
           if (speaker.current?.busy() || streamOpen.current) interrupt();
-          sendRef.current(text, "voice");
+          sendRef.current(text);
           return;
         }
         pushBuffer.current.push(text);
@@ -540,7 +537,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         pushBuffer.current = [];
         if (text) {
           micChime(false);
-          sendRef.current(text, "voice");
+          sendRef.current(text);
           return;
         }
         // Hands-free on the device's recognition: a silence that ended without words just means
@@ -688,7 +685,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     unlockEarcons();
     if (view === "hidden") setView("bar");
     if (status === "speaking" || status === "thinking") interrupt();
-    if (lead === DEFAULT_LEAD) send(text, "text");
+    if (lead === DEFAULT_LEAD) send(text);
     else {
       pendingQuestion.current = { text };
       setLead(DEFAULT_LEAD);
@@ -750,7 +747,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
     const text = draft;
     setDraft("");
     if (status === "speaking" || status === "thinking") interrupt();
-    send(text, "text");
+    send(text);
   }
 
   if (view === "hidden" || typeof document === "undefined") return null;
@@ -848,7 +845,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                 )}
                 {turns.map((t) => (
                   <div key={t.id} className={`talk-turn ${t.role}`}>
-                    {t.role === "lead" && <span className="talk-who">{name}</span>}
+                    {t.role === "lead" && <span className="talk-who">{PERSONAS[t.by].name}</span>}
                     <span className="talk-text">
                       {t.text}
                       {t.unheard && <span className="talk-unheard" title="You cut in here — this part wasn't spoken">{t.unheard}</span>}
@@ -913,7 +910,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                 <label><input type="checkbox" checked={speak} onChange={(e) => { setSpeak(e.target.checked); store("overwatch:talk:speak", e.target.checked); if (!e.target.checked) speaker.current?.stop(); }} /> Speak replies</label>
                 <span className="talk-voice">{voiceLabel}</span>
                 {turns.length > 0 && (
-                  <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { speaker.current?.stop(); if (streamOpen.current) ignoreReply.current = true; updateThread(lead, () => []); }}>
+                  <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => { speaker.current?.stop(); if (streamOpen.current) ignoreReply.current = true; setTurns([]); }}>
                     <RotateCcw size={12} /> New conversation
                   </button>
                 )}

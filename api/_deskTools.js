@@ -69,12 +69,12 @@ export const DESK_TOOLS = Object.freeze([
   },
   {
     name: "hand_off",
-    description: "Hand the conversation to another desk lead when the trader asks for them (\"let me talk to Mike\", \"what would the Professor say?\"). Say a short line first (\"Here's Mike.\"), then call this with what the trader wants from them; that lead picks up and answers.",
+    description: "The desk intercom: put the trader through to another desk lead, or back to one they were with, when they ask for them (\"let me talk to Professor Lou\", \"pass me back to Jack\", \"what would Mike say?\") or speak to them by name. Say a short line first (\"Here's Lou.\"), then call this. That lead has heard the whole conversation and picks up from here.",
     input_schema: {
       type: "object",
       properties: {
         lead: { type: "string", enum: ["jack", "jesse", "mike", "ptj", "connors"], description: "jack = Jack, jesse = Uncle Jesse, mike = Cousin Mike, ptj = Coach Paul, connors = Professor Lou" },
-        question: { type: "string", description: "What the trader wants from them, in the trader's terms" },
+        question: { type: "string", description: "What the trader wants from them, in the trader's terms. Leave it out if they only asked to be put through." },
       },
       required: ["lead"],
     },
@@ -104,7 +104,7 @@ const instrumentSymbols = (context) => navList(context, "instruments").map((i) =
  * Check one tool call against this turn's snapshot. Returns { ok, action?, result }: `action` is what
  * the app carries out; `result` is what the model reads back.
  */
-export function runDeskTool(name, input, { context, lead }) {
+export function runDeskTool(name, input, { context, lead, handoff }) {
   const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   switch (name) {
     case "open_view": {
@@ -156,6 +156,7 @@ export function runDeskTool(name, input, { context, lead }) {
       const to = str(args.lead, 20);
       if (!["jack", "jesse", "mike", "ptj", "connors"].includes(to)) return fail("Unknown desk lead.");
       if (to === lead) return fail("You're already the one talking.");
+      if (handoff) return fail("They were just put through to you. Answer them yourself.");
       return done({ action: "handoff", lead: to, question: str(args.question, 300) }, "Handed over. Say nothing more.");
     }
     case "set_theme": {
