@@ -104,7 +104,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   direction, stop and target. Changing a rule, a lead's prompt or the model changes the experiment, so
   start the record over from the Bots tab afterwards.
 - Before deciding, each lead is shown its own past trades and refusals (`ownRecord`), never another bot's
-  results or the standings. The scalper and the coin flip don't learn.
+  results or the standings. It also keeps a notebook (`writeNotebook`): one entry per trading day, the last
+  five days kept, read before each decision; starting over clears them. The scalper and the coin flip don't learn.
 - `GET /api/paper?op=recap&edition=premarket|wrap` (with `ARCHIVE_INGEST_SECRET`) returns the newsletters'
   paper trading section (`api/_paperRecap.js`). The scheduled writers paste its `html` in unchanged.
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never

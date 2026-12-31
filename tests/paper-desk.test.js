@@ -340,6 +340,25 @@ describe("the paper desk", () => {
     expect(prompts["Uncle Jesse"]).toContain("No past trades yet.");
   });
 
+  it("hands each lead its own notebook, a log of its last five days", async () => {
+    answers.Jack.notebook = "Testing wider stops.\nOne trade so far.";
+    answers["Uncle Jesse"].notebook = "x".repeat(5000); // a pass still writes, up to the limit
+    at("10:05"); await tick();
+    expect(prompts.Jack).toContain("Empty. Start it today.");
+    expect(state().notebooks.jesse[0].text).toHaveLength(1200);
+    expect(state().notebooks.coin).toBeUndefined();
+    answers.Jack.notebook = "";
+    const next = async (day) => { closeAt = `2027-01-${day}T16:00:00-05:00`; vi.setSystemTime(new Date(`2027-01-${day}T10:05:00-05:00`)); await tick(); };
+    await next("06"); // an empty entry leaves the log alone
+    expect(prompts.Jack).toContain("Testing wider stops.\\nOne trade so far.");
+    expect(prompts["Cousin Mike"]).not.toContain("Testing wider stops.");
+    const { data } = await post("status");
+    expect(data.notebooks.find((n) => n.id === "jack")).toEqual({ id: "jack", entries: [{ day: "2027-01-05", text: "Testing wider stops.\nOne trade so far." }] });
+    for (const day of ["07", "08", "11", "12", "13"]) { answers.Jack.notebook = `Entry ${day}`; await next(day); }
+    expect(prompts.Jack).toContain("Testing wider stops."); // read before the sixth entry pushes it out
+    expect(state().notebooks.jack.map((n) => n.text)).toEqual(["Entry 07", "Entry 08", "Entry 11", "Entry 12", "Entry 13"]);
+  });
+
   it("tells the owner what a check found, even when there was nothing to do", async () => {
     isOpen = false; at("23:53");
     const { data } = await post("check");

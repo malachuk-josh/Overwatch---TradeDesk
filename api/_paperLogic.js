@@ -28,6 +28,8 @@ export const RULES = Object.freeze({
   flatBeforeClose: 40,    // minutes; runs can start 15 minutes late, so leave room
   noEntryBeforeClose: 60,
   remembered: 20,         // how many of its own past trades a lead sees in full
+  notebookLength: 1200,   // characters in one day's notebook entry
+  notebookDays: 5,        // entries a lead keeps; a new day's pushes out the oldest
   enoughTrades: 50,       // fewer closed trades than this is too early to judge
 });
 
@@ -145,6 +147,16 @@ export function applyOrders(trade, entry, stop = null, closes = []) {
   }
   return trade;
 }
+
+/** Add a lead's entry for the day. Only the last few days are kept. An empty entry changes nothing. */
+export function writeNotebook(state, bot, day, text) {
+  const clean = typeof text === "string" ? text.trim().slice(0, RULES.notebookLength) : "";
+  if (!clean || BOTS[bot]?.kind !== "lead") return;
+  state.notebooks ||= {};
+  state.notebooks[bot] = [...(state.notebooks[bot] || []).filter((n) => n.day !== day), { day, text: clean }].slice(-RULES.notebookDays);
+}
+/** A lead's kept entries, oldest first. */
+export const readNotebook = (state, bot) => state.notebooks?.[bot] || [];
 
 const tally = (list) => {
   const rs = list.map((t) => t.r).filter(Number.isFinite);
