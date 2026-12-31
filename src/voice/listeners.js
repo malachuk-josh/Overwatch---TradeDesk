@@ -20,6 +20,34 @@ let watchingMic = false;
 
 const micLive = (s) => s.getAudioTracks().some((t) => t.readyState === "live");
 
+/**
+ * What the page tells an iPhone it's doing with sound (navigator.audioSession, Safari 16.4+; nothing
+ * elsewhere). "playback" gets the leads' voices past the silent switch, but Safari refuses the
+ * microphone to a page that claims it, so it must be "play-and-record" before the mic is asked for,
+ * and stay that way while one is open or held.
+ */
+let lastMic = null;
+export function setAudioSession(type) {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = lastMic && micLive(lastMic) ? "play-and-record" : type;
+  } catch {
+    // an older Safari
+  }
+}
+
+// The microphone that last heard you, for a computer with several.
+function savedMic(id) {
+  try {
+    if (id) localStorage.setItem("overwatch:mic", id);
+    return localStorage.getItem("overwatch:mic");
+  } catch {
+    return null; // storage blocked: found again next time
+  }
+}
+// Quieter than this (of 32767) is a room, or a mic nobody is near. Speech is ten times louder.
+const QUIET = 500;
+const peakOf = (samples) => samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * 32767;
+
 export async function takeMic(constraints) {
   if (micTimer) clearTimeout(micTimer);
   micTimer = null;
@@ -29,7 +57,7 @@ export async function takeMic(constraints) {
     held.getAudioTracks().forEach((t) => (t.enabled = true));
     return held;
   }
-  return navigator.mediaDevices.getUserMedia(constraints);
+  return (lastMic = await navigator.mediaDevices.getUserMedia(constraints));
 }
 
 export function holdMic(stream) {
@@ -78,6 +106,7 @@ export class DeepgramListener {
     this.finals = [];
     this.interim = "";
     this.closed = false;
+    this.spares = [];
   }
 
   flush() {
@@ -89,6 +118,7 @@ export class DeepgramListener {
   }
 
   async start() {
+    setAudioSession("play-and-record");
     // Create and resume the audio context while still inside the tap: iPhones require it.
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC();
@@ -109,7 +139,20 @@ export class DeepgramListener {
 
     // Echo cancellation keeps the desk from hearing itself, which is what makes interrupting work.
     step = "mic";
-    this.stream = await takeMic({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    try {
+      const saved = savedMic();
+      this.stream = await takeMic({ audio: saved ? { ...audio, deviceId: saved } : audio });
+    } catch (err) {
+      step += err.name.toLowerCase();
+      err.mic = true;
+      throw err;
+    }
+    // Stopped while the phone was asking about the microphone.
+    if (this.closed) {
+      holdMic(this.stream);
+      throw new Error("Stopped.");
+    }
 
     const pause = this.pauseMs;
     const q = new URLSearchParams({
@@ -173,7 +216,7 @@ export class DeepgramListener {
     if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
     this.source = this.ctx.createMediaStreamSource(this.stream);
     this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
-    // A muted or wrong microphone sends pure silence, which would otherwise look like patient listening.
+    // A muted or wrong microphone sends next to nothing, which would otherwise look like patient listening.
     let quiet = 0;
     this.processor.onaudioprocess = (e) => {
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -185,12 +228,16 @@ export class DeepgramListener {
       }
       ws.send(pcm.buffer);
       step = "open";
-      for (const v of pcm) if (v > peak) peak = v;
+      const now = peakOf(input);
+      peak = Math.max(peak, Math.round(now));
+      if (now > QUIET) this.dropSpares();
+      else this.trySpares(now);
       if (quiet < 0) return;
-      quiet = peak > 30 ? -1 : quiet + input.length / rate;
-      if (quiet > 4) {
+      quiet = peak > QUIET ? -1 : quiet + input.length / rate;
+      if (quiet > 3) {
         quiet = -1;
         this.events.onSilent?.(this.stream?.getAudioTracks()[0]?.label);
+        this.openSpares(audio);
       }
     };
     this.source.connect(this.processor);
@@ -199,6 +246,55 @@ export class DeepgramListener {
     mute.gain.value = 0;
     this.processor.connect(mute);
     mute.connect(this.ctx.destination);
+  }
+
+  /**
+   * Nothing heard yet: listen on the computer's other microphones too, and move to whichever one
+   * hears you. Not on iPhones, where opening a second microphone silences the first.
+   */
+  async openSpares(audio) {
+    if (navigator.audioSession) return;
+    const using = this.stream?.getAudioTracks()[0]?.getSettings();
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    for (const d of all) {
+      // "default" and "communications" repeat a real one; a loopback would hear the desk itself.
+      if (d.kind !== "audioinput" || (d.groupId && d.groupId === using?.groupId) || d.deviceId === using?.deviceId) continue;
+      if (/^(default|communications)$/.test(d.deviceId) || /stereo mix|loopback|blackhole/i.test(d.label)) continue;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: d.deviceId } } }).catch(() => null);
+      if (!stream) continue;
+      if (this.closed || !this.ctx || !this.spares) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const source = this.ctx.createMediaStreamSource(stream);
+      const meter = this.ctx.createAnalyser();
+      source.connect(meter);
+      this.spares.push({ stream, source, meter, d });
+    }
+  }
+
+  trySpares(now) {
+    for (const s of this.spares || []) {
+      const samples = new Float32Array(s.meter.fftSize);
+      s.meter.getFloatTimeDomainData(samples);
+      const heard = peakOf(samples);
+      if (heard < QUIET * 2 || heard < now * 4) continue;
+      this.source.disconnect();
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = lastMic = s.stream;
+      this.source = s.source;
+      this.source.connect(this.processor);
+      this.spares = this.spares.filter((x) => x !== s);
+      this.dropSpares();
+      savedMic(s.d.deviceId);
+      return;
+    }
+  }
+
+  /** This microphone hears you: let the others go. */
+  dropSpares() {
+    this.spares?.forEach((s) => s.stream.getTracks().forEach((t) => t.stop()));
+    this.spares = null;
   }
 
   /** Done talking (a tap): give the last words a moment to arrive, then deliver everything heard. */
@@ -224,6 +320,7 @@ export class DeepgramListener {
   }
 
   release() {
+    this.dropSpares();
     this.processor?.disconnect();
     this.source?.disconnect();
     if (this.processor) this.processor.onaudioprocess = null;
@@ -257,7 +354,8 @@ export class BrowserListener {
 
   async start() {
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Ctor) throw new Error("Voice input isn't available in this browser. Try Chrome, Edge or Safari, or type below.");
+    if (!Ctor) throw new Error("This browser can't listen. Try Chrome or Edge, or type below.");
+    setAudioSession("play-and-record");
     const rec = new Ctor();
     rec.lang = "en-US";
     rec.interimResults = true;

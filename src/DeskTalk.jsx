@@ -32,7 +32,6 @@ import Keyboard from "lucide-react/dist/esm/icons/keyboard.mjs";
 import ChevronDown from "lucide-react/dist/esm/icons/chevron-down.mjs";
 import RotateCcw from "lucide-react/dist/esm/icons/rotate-ccw.mjs";
 import AudioLines from "lucide-react/dist/esm/icons/audio-lines.mjs";
-import Radio from "lucide-react/dist/esm/icons/radio.mjs";
 import { PERSONAS } from "./personas.js";
 import { SentenceChunker } from "./voice/chunker.js";
 import { BrowserSpeaker, CloudSpeaker } from "./voice/speakers.js";
@@ -507,7 +506,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         // own recognition stops when you do.
         if (!pushFallback && listener.current?.stop) listener.current.stop();
       },
-      onSilent: (label) => current() && setHint(`No sound from ${label || "your microphone"}. It may be muted, or pick another in your browser's site settings.`),
+      onSilent: (label) => current() && setHint(`Can't hear you on ${label || "your microphone"} yet. If you're talking, check it isn't muted.`),
       onError: (message) => {
         if (!current()) return;
         setError(message);
@@ -565,16 +564,21 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       if (current()) micChime(true);
     } catch (err) {
       l.close();
-      // Listening service down: fall back to the browser's own recognition, one turn at a time.
-      if (cloudListening && browserRecognitionAvailable()) {
+      // Stopped, or started again, while this one was still opening.
+      if (!current()) return;
+      const blocked = err.name === "NotAllowedError";
+      // Fall back to the browser's own recognition, one turn at a time. It needs the microphone too.
+      if (cloudListening && !blocked && browserRecognitionAvailable()) {
         const fallback = new BrowserListener({ events: { ...events, onUtterance: (t) => pushBuffer.current.push(t) } });
         pushFallback = true;
+        // Hands-free carries on a turn at a time, through silences too.
+        if (continuous) kind = "turn";
         listener.current = fallback;
         try {
           await fallback.start();
           if (!current()) return;
           micChime(true);
-          setHint("The listening service isn't available right now, so this uses your device's speech recognition for this turn.");
+          setHint(`${err.mic ? "Couldn't open the microphone" : "Couldn't reach the listening service"}. Using this device's own for now.`);
           return;
         } catch {
           // fall through
@@ -584,7 +588,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       listener.current = null;
       autoListen.current = false;
       setStatus("idle");
-      setError(err instanceof Error ? err.message : "Couldn't start listening.");
+      setError(blocked ? "Microphone access is blocked. Allow it in your browser settings, or type below." : err.message);
     }
   }
   startRef.current = startListening;
@@ -857,7 +861,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                 <div className="talk-mode">
                   <div className="talk-mode-seg" role="radiogroup" aria-label="How the mic works">
                     <button type="button" role="radio" aria-checked={!handsFree} className={!handsFree ? "on" : ""} onClick={() => chooseMode("walkie")}>
-                      <Radio size={14} /> Walkie-talkie
+                      <Mic size={14} /> Walkie-talkie
                     </button>
                     <button type="button" role="radio" aria-checked={handsFree} className={handsFree ? "on" : ""} onClick={() => chooseMode("handsfree")}>
                       <AudioLines size={14} /> Hands-free
@@ -892,9 +896,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
                   [`${name} speaks with`, voiceLabel],
                   ["Speak replies", speak ? "on" : "OFF"],
                   ["Listening", `${cloudListening ? "Deepgram" : browserRecognitionAvailable() ? "device recognition" : "not available"} · ${handsFree ? (duplex ? "hands-free" : "hands-free, turn by turn") : "walkie-talkie"}`],
-                  ["Device speech", typeof speechSynthesis === "undefined" ? "not available" : `${speechSynthesis.getVoices().length} voices${speechSynthesis.paused ? " · paused" : ""}`],
                   ["Audio session", typeof navigator !== "undefined" && navigator.audioSession ? navigator.audioSession.type : "not supported"],
-                  ["App mode", window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone ? "home-screen app" : "browser"],
                   ["Last reply", !lastTurn ? "none yet" : lastTurn.ok ? `text arrived ${lastTurn.at}${lastTurn.voiced ? ", sent to voice" : ", not voiced"}` : `failed ${lastTurn.at}: ${lastTurn.error || "no text"}`],
                   ["Last voice error", voiceError || "none"],
                 ]}

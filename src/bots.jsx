@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Bot from "lucide-react/dist/esm/icons/bot.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
-import User from "lucide-react/dist/esm/icons/user.mjs";
+import User from "lucide-react/dist/esm/icons/user-round.mjs";
 import Users from "lucide-react/dist/esm/icons/users.mjs";
 import { LeadMark } from "./home.jsx";
 import { PERSONAS } from "./personas.js";
