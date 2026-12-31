@@ -484,7 +484,10 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
       onInterim: (text) => {
         if (!current()) return;
         setInterim(text);
-        if (text) resetIdle();
+        if (text) {
+          resetIdle();
+          setHint(null);
+        }
         // Talking over the lead interrupts (two words, so a cough doesn't).
         if (continuous && !pushFallback && text.split(/\s+/).filter(Boolean).length >= 2 && (speaker.current?.busy() || streamOpen.current) && !ignoreReply.current) {
           interrupt();
@@ -504,6 +507,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, ligh
         // own recognition stops when you do.
         if (!pushFallback && listener.current?.stop) listener.current.stop();
       },
+      onSilent: (label) => current() && setHint(`No sound from ${label || "your microphone"}. It may be muted, or pick another in your browser's site settings.`),
       onError: (message) => {
         if (!current()) return;
         setError(message);
