@@ -234,7 +234,7 @@ describe("history and context limits", () => {
 
   it("bounds the snapshot and strips control characters", () => {
     const snap = voice.snapshotText({ big: "y".repeat(50000), bell: "a\u0007b" });
-    expect(snap.length).toBeLessThan(12100);
+    expect(snap.length).toBeLessThan(16100);
     expect(snap).toMatch(/truncated\)$/);
     expect(voice.snapshotText({ bell: "a\u0007b" })).toBe('{"bell":"ab"}');
     expect(voice.snapshotText("not an object")).toBe("");

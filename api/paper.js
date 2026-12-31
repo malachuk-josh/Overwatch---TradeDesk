@@ -476,15 +476,19 @@ const isOwner = async (req, uid) => {
   return Boolean(email) && (await authUserEmail(req)) === email;
 };
 
-async function status(req, uid) {
+/** The contest's record, with live prices for what's open. Also read by the desk leads (api/_deskReads.js). */
+export async function paperFacts(req, uid) {
   const account = broker.account();
   const state = await loadState();
   const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
   const prices = account && open.length
-    ? Object.assign({}, ...(await Promise.all([broker.livePrices(account, ["SPY"]), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))))))
+    ? Object.assign({}, ...(await Promise.all([broker.livePrices(account, RULES.symbols), broker.optionPrices(account, open.map((t) => t.contract))].map((p) => p.catch(() => ({}))))))
     : {};
-  const today = btEt(Date.now() / 1000).day;
-  const owner = await isOwner(req, uid);
+  return { account, state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
+}
+
+async function status(req, uid) {
+  const { account, state, prices, today, owner } = await paperFacts(req, uid);
   return {
     owner,
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },

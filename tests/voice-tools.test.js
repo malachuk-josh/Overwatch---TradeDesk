@@ -178,7 +178,9 @@ describe("a turn that works the app", () => {
     fetch.mockImplementation(async () => sse([{ tool: { id: `tu_${Math.random()}`, name: "refresh_desk", input: {} } }], "tool_use"));
     const r = res();
     await handler(req({ text: "refresh forever", context }), r);
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
+    // The last step has to be an answer, not another tool.
+    expect(fetch.mock.calls.map(([, o]) => JSON.parse(o.body).tool_choice?.type)).toEqual([undefined, undefined, undefined, undefined, "none"]);
     expect(r.events().at(-1).type).toBe("done");
   });
 });
