@@ -54,7 +54,8 @@ section of the snapshot the app sends with each turn and streams accepted ones a
 `talkActionsRef` in `App.jsx` carries them out. A new tool needs both halves.
 
 With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
-library (never a cloned voice) and caches the pick in Redis for a day. A lead's own
+library (never a cloned voice) and caches the pick in Redis for a day. Jack uses the voice the owner chose
+(`CHOSEN_VOICES`) when the library has it. A lead's own
 `ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
 
 ### Today and the desk's call

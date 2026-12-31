@@ -200,6 +200,14 @@ describe("auto-picked voices", () => {
     expect(Object.values(map)).not.toContain("MyClone00006");
   });
 
+  it("gives Jack the voice the owner chose, and nobody else gets it", () => {
+    const goodman = { voice_id: "XbmZFeVTM7a3KdhpUyBi", name: "Jack Goodman", category: "professional", labels: { gender: "male", age: "old", description: "raspy wise storytelling" } };
+    const map = voice.pickLeadVoices([...lib, goodman]);
+    expect(map.jack).toBe(goodman.voice_id);
+    expect(map.jesse).toBe("OldRaspy0001");
+    expect(new Set(Object.values(map)).size).toBe(5);
+  });
+
   it("with only the API key set, status reports auto voices and speech uses them", async () => {
     process.env.ELEVENLABS_API_KEY = "el-key";
     fetch.mockImplementation(async (url) => {

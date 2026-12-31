@@ -104,13 +104,17 @@ const VOICE_WANTS = Object.freeze({
   connors: { age: ["middle", "old"], words: ["educational", "calm", "measured", "informative", "narration", "british", "soft"] },
 });
 
+// Voices the owner chose by ear. Used whenever the account's library has them, ahead of the matching.
+const CHOSEN_VOICES = Object.freeze({ jack: "XbmZFeVTM7a3KdhpUyBi" }); // Jack Goodman
+
 /** Match every lead to a distinct voice from a library listing. Pure, so it's testable. */
 export function pickLeadVoices(voices) {
   const pool = (Array.isArray(voices) ? voices : []).filter((v) => VOICE_ID.test(v?.voice_id || "") && v.category !== "cloned");
   const text = (v) => [v.name, ...Object.values(v.labels || {}), v.description].filter(Boolean).join(" ").toLowerCase();
-  const used = new Set();
-  const map = {};
+  const map = Object.fromEntries(Object.entries(CHOSEN_VOICES).filter(([, id]) => pool.some((v) => v.voice_id === id)));
+  const used = new Set(Object.values(map));
   for (const lead of DESK_LEADS) {
+    if (map[lead]) continue;
     const want = VOICE_WANTS[lead];
     let best = null;
     let bestScore = -Infinity;
@@ -140,7 +144,7 @@ async function autoVoiceMap() {
   if (!key) return {};
   const tag = createHash("sha256").update(key).digest("hex").slice(0, 12);
   if (autoVoices.key === tag && autoVoices.map && Date.now() - autoVoices.at < 6 * 3600 * 1000) return autoVoices.map;
-  const redisKey = `voice:auto:v1:${tag}`;
+  const redisKey = `voice:auto:v2:${tag}`;
   let map = null;
   const cached = await redisCmd(["GET", redisKey]).catch(() => null);
   if (typeof cached === "string") {
@@ -417,7 +421,7 @@ const MAX_STEPS = 4;
 
 async function status(res) {
   const voices = Object.fromEntries(await Promise.all(DESK_LEADS.map(async (lead) => [lead, elevenKey() ? (await resolveVoice(lead)).source : "none"])));
-  console.log(`[voice] status chat=${Boolean(process.env.ANTHROPIC_API_KEY)} tts=${Boolean(elevenKey())} stt=${Boolean(deepgramKey())}`);
+  console.log(`[voice] status chat=${Boolean(process.env.ANTHROPIC_API_KEY)} tts=${Boolean(elevenKey())} jack=${voices.jack} stt=${Boolean(deepgramKey())}`);
   return json(res, 200, {
     chat: Boolean(process.env.ANTHROPIC_API_KEY),
     tts: Boolean(elevenKey()),
