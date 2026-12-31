@@ -359,6 +359,13 @@ describe("the paper desk", () => {
     expect(state().notebooks.jack.map((n) => n.text)).toEqual(["Entry 07", "Entry 08", "Entry 11", "Entry 12", "Entry 13"]);
   });
 
+  it("logs who traded, whether each stop rests, and who sat out", async () => {
+    at("10:05"); await tick();
+    const lines = console.log.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(lines).toMatch(/paper desk trades: .*jack SPY\S+ x\d+ open stop resting/);
+    expect(lines).toMatch(/paper desk decisions: .*jesse pass/);
+  });
+
   it("tells the owner what a check found, even when there was nothing to do", async () => {
     isOpen = false; at("23:53");
     const { data } = await post("check");
