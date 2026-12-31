@@ -19,6 +19,8 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /src/home.jsx             Those screens: TodayTab, BiasStrip, LevelSheet, BriefingPlayer, TrackRecordCard
 /api/_deskTools.js        The app actions the desk leads can take by voice (import-only)
 /api/_deskReads.js        What the leads can look up by voice: paper trading, feeds, Library (import-only)
+/api/_deskMemory.js       What the desk remembers about the trader, and how it learns (import-only)
+/src/memory.jsx           The Memory tab in Settings: the twenty questions and the notes
 /src/DeskTalk.jsx         Always-on voice layer (live bar + panel, nav mic) + /src/voice/ audio engine
 ```
 
@@ -40,6 +42,8 @@ signed-in Clerk session and are rate-limited.
 | `tts` | POST | One sentence in the lead's ElevenLabs voice (MP3) |
 | `stt-token` | GET | 60-second Deepgram token + vocabulary boosts |
 | `mic` | GET | Six seconds into Deepgram listening, the browser reports how far it got (logged; never words) |
+| `memory` / `memory-edit` | GET / POST | Read, or change, what the desk remembers about you |
+| `learn` | POST | The conversation went quiet: update the notes |
 | `filler` | GET | A short "Mm." in the lead's voice, cached in Redis |
 
 The conversation lives above the pages, as in Barnabas: `DeskTalk` is mounted once (portaled to
@@ -63,6 +67,14 @@ runs on the server. When a screen gains data worth asking about, add it there. T
 The desk shares one conversation. Each reply carries who said it (`by`), and `sanitizeHistory` shows a lead what the
 others said as lines they overheard, never as their own words. A hand-off sends the next lead a turn with `handoff`
 (who passed the trader over), so they speak first; they can't pass the trader straight on.
+
+The desk remembers the trader (`api/_deskMemory.js`): at most 40 one-line notes on the account, shared by all five leads
+and read before every reply. Turns are parked in Redis, and when the conversation ends, is quiet for five minutes, or the app
+next opens, one Sonnet call returns the changes and the parked turns are deleted. Under 20 words makes no call. Off the record
+parks nothing. Twenty questions (`QUESTIONS`) are what the desk most needs to know: an answer is a note whose id is the
+question's, so keep the ids stable. The server offers Jack one a day at most (`questionForToday`), never in his first reply.
+The trader reads and edits it all on Settings' Memory tab. `isSecret` is checked in code before any note is stored. Never show these notes to the paper trading bots or
+the Thesis Lab without the owner asking: it would change the contest.
 
 With only `ELEVENLABS_API_KEY` set, the server picks a distinct voice per lead from the account's
 library (never a cloned voice) and caches the pick in Redis for a day. Jack uses the voice the owner chose
@@ -201,6 +213,7 @@ Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `
 | `NEWSLETTER_SENDER_NAME` | Sender display name (default "Overwatch Desk") |
 | `NEWSLETTER_DELIVERY_TO` | Comma-separated recipient emails for delivery |
 | `ANTHROPIC_VOICE_MODEL` | Voice desk model (default `claude-sonnet-5-5`; falls back to Haiku 4.5 if rejected) |
+| `ANTHROPIC_MEMORY_MODEL` | Takes the desk's notes after a conversation (default `claude-sonnet-5-5`; Haiku 4.5 if rejected) |
 | `ELEVENLABS_API_KEY` | Desk lead voices (optional — the browser's own voice is used without it, which iPhone home-screen apps can't play). Alone, it auto-picks a voice per lead |
 | `ELEVENLABS_VOICE_JACK` | Jack's ElevenLabs voice id |
 | `ELEVENLABS_VOICE_JESSE` | Uncle Jesse's voice id |

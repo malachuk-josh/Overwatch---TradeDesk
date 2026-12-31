@@ -21,6 +21,7 @@ export const VIEWS = Object.freeze({
   "library-scoreboard": "Scoreboard — each desk lead's graded record",
   alerts: "Price alerts panel",
   notes: "Desk notes panel",
+  memory: "Memory: what the desk remembers about the trader, and the twenty questions",
   settings: "Desk settings (watchlist, Meet the Team)",
 });
 

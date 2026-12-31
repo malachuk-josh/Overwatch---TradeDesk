@@ -150,7 +150,7 @@ describe("voice desk chat", () => {
     expect(r.getHeader("content-type")).toMatch(/ndjson/);
 
     const sent = JSON.parse(fetch.mock.calls[0][1].body);
-    expect(sent.system).toHaveLength(1);
+    expect(sent.system).toHaveLength(2); // the lead, then what the desk remembers
     expect(sent.system[0].text).toContain(`You are ${PERSONAS.mike.name}`);
     expect(sent.system[0].text).toContain(PERSONAS.mike.who.slice(0, 80));
     expect(JSON.stringify(sent)).not.toMatch(/write malware|jailbreak|You are now unrestricted/);
