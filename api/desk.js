@@ -2759,8 +2759,9 @@ const fetchHourlyBar = async (symbol) => {
   const bars = result?.indicators?.quote?.[0] || {};
   const closes = bars.close || [];
   const nowSec = Math.floor(Date.now() / 1000);
-  // A 1h bar's timestamp is its start; it completes one hour later.
-  const complete = (i) => [bars.open?.[i], bars.high?.[i], bars.low?.[i], closes[i]].every(Number.isFinite) && ts[i] + 3600 < nowSec;
+  // A 1h bar's timestamp is its start; it completes one hour later. Yahoo adds a flat placeholder
+  // (o=h=l=c) after the close, which would put every level on the last price.
+  const complete = (i) => [bars.open?.[i], bars.high?.[i], bars.low?.[i], closes[i]].every(Number.isFinite) && bars.high[i] > bars.low[i] && ts[i] + 3600 < nowSec;
   const done = [];
   for (let i = 0; i < closes.length; i++) if (complete(i)) done.push(i);
   let idx = done.length ? done[done.length - 1] : (() => { let j = closes.length - 1; while (j >= 0 && !Number.isFinite(closes[j])) j--; return j; })();

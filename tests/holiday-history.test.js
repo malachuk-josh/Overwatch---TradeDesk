@@ -21,12 +21,14 @@ const yahoo = vi.fn(async (raw) => {
   const empty = url.searchParams.get("range") === "5d";
   const step = url.searchParams.get("interval") === "1h" ? 3600 : 86400;
   const now = Math.floor(Date.now() / 1000);
-  const ts = Array.from({ length: 12 }, (_, i) => now - (12 - i) * step);
+  const ts = Array.from({ length: 12 }, (_, i) => now - (13 - i) * step);
   const at = (add) => ts.map((_, i) => 7000 + i * 10 + add);
+  // Hourly bars end on the flat placeholder Yahoo adds after the close.
+  const flatLast = (q) => (step === 3600 ? Object.fromEntries(Object.entries(q).map(([k, v]) => [k, [...v.slice(0, -1), 7115]])) : q);
   return new Response(JSON.stringify({ chart: { result: [{
     meta: { regularMarketPrice: 7115, chartPreviousClose: 6000, regularMarketTime: now },
     ...(empty ? {} : { timestamp: ts }),
-    indicators: { quote: [empty ? {} : { open: at(0), high: at(8), low: at(-4), close: at(5) }] },
+    indicators: { quote: [empty ? {} : flatLast({ open: at(0), high: at(8), low: at(-4), close: at(5) })] },
   }] } }));
 });
 
@@ -46,6 +48,8 @@ describe("futures on a holiday", () => {
 
   it("still has hourly candles and levels for the level map", async () => {
     expect((await call("history", { symbol: "ES", period: "h" })).candles).toHaveLength(7);
-    expect(await call("stocklevels", { symbol: "ES", period: "h" })).toBeTruthy();
+    const levels = await call("stocklevels", { symbol: "ES", period: "h" });
+    expect(levels.dayHigh - levels.dayLow).toBe(12);
+    expect(levels.supports[0]).toBeLessThan(levels.resistances[0]);
   });
 });
