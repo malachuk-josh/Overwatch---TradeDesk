@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { authUserId, json, redisCmd } from "./_userStore.js";
 import { consumeRateLimit } from "./archive/_shared.js";
 import { PERSONAS } from "./_personas.js";
+import { grantToken, listeningWorks } from "./_deepgram.js";
 import { DESK_TOOLS, runDeskTool } from "./_deskTools.js";
 
 /* ------------------------------ configuration ------------------------------ */
@@ -420,12 +421,16 @@ const MAX_STEPS = 4;
 /* ----------------------------------- ops ----------------------------------- */
 
 async function status(res) {
-  const voices = Object.fromEntries(await Promise.all(DESK_LEADS.map(async (lead) => [lead, elevenKey() ? (await resolveVoice(lead)).source : "none"])));
-  console.log(`[voice] status chat=${Boolean(process.env.ANTHROPIC_API_KEY)} tts=${Boolean(elevenKey())} jack=${voices.jack} stt=${Boolean(deepgramKey())}`);
+  const [stt, ...sources] = await Promise.all([
+    listeningWorks(deepgramKey(), KEYTERMS),
+    ...DESK_LEADS.map(async (lead) => (elevenKey() ? (await resolveVoice(lead)).source : "none")),
+  ]);
+  const voices = Object.fromEntries(DESK_LEADS.map((lead, i) => [lead, sources[i]]));
+  console.log(`[voice] status chat=${Boolean(process.env.ANTHROPIC_API_KEY)} tts=${Boolean(elevenKey())} jack=${voices.jack} stt=${stt}`);
   return json(res, 200, {
     chat: Boolean(process.env.ANTHROPIC_API_KEY),
     tts: Boolean(elevenKey()),
-    stt: Boolean(deepgramKey()),
+    stt,
     voices,
     leads: DESK_LEADS.map((id) => ({ id, name: PERSONAS[id].name })),
     defaultLead: DEFAULT_LEAD,
@@ -610,24 +615,18 @@ export const KEYTERMS = Object.freeze([
 async function sttToken(req, res, uid) {
   if (!deepgramKey()) return json(res, 503, { error: "Hands-free listening isn't set up (DEEPGRAM_API_KEY)." });
   if (await limited(req, res, uid, "stt", 30)) return;
-  const grant = await fetch("https://api.deepgram.com/v1/auth/grant", {
-    method: "POST",
-    headers: { Authorization: `Token ${deepgramKey()}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ ttl_seconds: 60 }),
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => null);
-  if (!grant?.ok) {
-    console.error("[voice] deepgram grant", grant?.status, grant?.status === 403 ? "(the key needs the Member role or higher)" : "");
+  const { token, status, reason } = await grantToken(deepgramKey());
+  if (!token) {
+    console.error("[voice] deepgram grant", status, reason, status === 403 ? "(the key needs the Member role or higher)" : "");
     return json(res, 502, { error: "Couldn't start listening." });
   }
-  const { access_token: token } = await grant.json();
-  console.log(`[voice] listening token issued=${Boolean(token)}`);
+  console.log("[voice] listening token issued");
   // The trader's own board symbols ride along so their names come through too.
   const extra = String(opOf(req).get("terms") || "")
     .split(",")
     .map((t) => t.trim())
     .filter((t) => /^[A-Za-z0-9&.\- ]{2,24}$/.test(t));
-  return json(res, 200, { token, keyterms: [...new Set([...KEYTERMS, ...extra])].slice(0, 90) });
+  return json(res, 200, { token, keyterms: [...new Set([...KEYTERMS, ...extra])].slice(0, 50) }); // Deepgram: 20 to 50 terms, 500 tokens at most
 }
 
 async function filler(req, res, uid) {

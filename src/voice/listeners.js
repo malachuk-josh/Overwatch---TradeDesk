@@ -144,16 +144,17 @@ export class DeepgramListener {
         this.flush();
       }
     };
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = ws.onclose = () => reject(new Error("Couldn't connect to the listening service."));
+      setTimeout(ws.onerror, 8000);
+    });
+    // Only once it's open: a refused connection rejects above, so the caller can fall back at once.
     ws.onerror = () => this.events.onError("Lost the connection to the listening service.");
     ws.onclose = () => {
       this.release();
       if (!this.closed) this.events.onClose();
     };
-
-    await new Promise((resolve, reject) => {
-      ws.onopen = () => resolve();
-      setTimeout(() => reject(new Error("Couldn't connect to the listening service.")), 8000);
-    });
 
     if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
     this.source = this.ctx.createMediaStreamSource(this.stream);

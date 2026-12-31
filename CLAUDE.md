@@ -58,6 +58,9 @@ library (never a cloned voice) and caches the pick in Redis for a day. Jack uses
 (`CHOSEN_VOICES`) when the library has it. A lead's own
 `ELEVENLABS_VOICE_*` id, then `ELEVENLABS_VOICE_ID`, take precedence.
 
+`status` opens a real Deepgram connection (`api/_deepgram.js`, at most every ten minutes) and logs the answer;
+if Deepgram refuses it, the app uses the browser's own recognition.
+
 ### Today and the desk's call
 
 Today is the landing tab on the first open of each day (ET); a refresh keeps the tab you were on.
