@@ -21,7 +21,6 @@ import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
 import Copy from "lucide-react/dist/esm/icons/copy.mjs";
 import Check from "lucide-react/dist/esm/icons/check.mjs";
 import Zap from "lucide-react/dist/esm/icons/zap.mjs";
-import Sunrise from "lucide-react/dist/esm/icons/sunrise.mjs";
 import TrendingUp from "lucide-react/dist/esm/icons/trending-up.mjs";
 import TrendingDown from "lucide-react/dist/esm/icons/trending-down.mjs";
 import AlertTriangle from "lucide-react/dist/esm/icons/triangle-alert.mjs";
@@ -48,7 +47,6 @@ import GripVertical from "lucide-react/dist/esm/icons/grip-vertical.mjs";
 import Calculator from "lucide-react/dist/esm/icons/calculator.mjs";
 import Sigma from "lucide-react/dist/esm/icons/sigma.mjs";
 import Gauge from "lucide-react/dist/esm/icons/gauge.mjs";
-import Orbit from "lucide-react/dist/esm/icons/orbit.mjs";
 import Scale from "lucide-react/dist/esm/icons/scale.mjs";
 import Columns2 from "lucide-react/dist/esm/icons/columns-2.mjs";
 import Bot from "lucide-react/dist/esm/icons/bot.mjs";
@@ -2771,7 +2769,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
       {morningDiff && (
         <div className="card morning-diff">
           <div className="morning-diff-head">
-            <Sunrise size={14} />
+            <Sun size={14} />
             <span>Since {morningDiff.from}</span>
             <button className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={onDismissDiff} title="Dismiss"><X size={13} /></button>
           </div>
@@ -3019,7 +3017,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         <MarketBreadth data={points} tickers={data?.tickers || []} />
       </Card>
       <Card
-        icon={Orbit}
+        icon={Activity}
         title="Sector rotation"
         sub="Where money is rotating — weekly relative strength vs SPY (RRG)"
         tools={

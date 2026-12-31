@@ -35,14 +35,25 @@ export function setAudioSession(type) {
   }
 }
 
-// The microphone that last heard you, for a computer with several.
-function savedMic(id) {
+/**
+ * Which microphone to use, on a computer with several. An id is the one you picked; "~" and an id is
+ * the one the automatic search settled on; "" is automatic with nothing found yet.
+ */
+export function savedMic(id) {
   try {
-    if (id) localStorage.setItem("overwatch:mic", id);
-    return localStorage.getItem("overwatch:mic");
+    if (id !== undefined) localStorage.setItem("overwatch:mic", id);
+    return localStorage.getItem("overwatch:mic") || "";
   } catch {
-    return null; // storage blocked: found again next time
+    return ""; // storage blocked: found again next time
   }
+}
+
+/** The computer's microphones, once it has let us see their names. iPhones choose their own. */
+export async function listMics() {
+  if (navigator.audioSession) return [];
+  const all = (await navigator.mediaDevices?.enumerateDevices().catch(() => null)) || [];
+  // "default" and "communications" repeat a real one.
+  return all.filter((d) => d.kind === "audioinput" && d.label && !/^(default|communications)$/.test(d.deviceId));
 }
 // Quieter than this (of 32767) is a room, or a mic nobody is near. Speech is ten times louder.
 const QUIET = 500;
@@ -141,7 +152,7 @@ export class DeepgramListener {
     step = "mic";
     const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     try {
-      const saved = savedMic();
+      const saved = savedMic().replace("~", "");
       this.stream = await takeMic({ audio: saved ? { ...audio, deviceId: saved } : audio });
     } catch (err) {
       step += err.name.toLowerCase();
@@ -229,6 +240,7 @@ export class DeepgramListener {
       ws.send(pcm.buffer);
       step = "open";
       const now = peakOf(input);
+      this.events.onLevel?.(now);
       peak = Math.max(peak, Math.round(now));
       if (now > QUIET) this.dropSpares();
       else this.trySpares(now);
@@ -237,10 +249,12 @@ export class DeepgramListener {
       if (quiet > 3) {
         quiet = -1;
         this.events.onSilent?.(this.stream?.getAudioTracks()[0]?.label);
-        this.openSpares(audio);
+        // A mic you picked is yours to change.
+        if (/^(~|$)/.test(savedMic())) this.openSpares(audio);
       }
     };
     this.source.connect(this.processor);
+    this.events.onMic?.(this.stream.getAudioTracks()[0]?.label);
     // A muted output keeps the processor running without playing the mic back.
     const mute = this.ctx.createGain();
     mute.gain.value = 0;
@@ -253,13 +267,11 @@ export class DeepgramListener {
    * hears you. Not on iPhones, where opening a second microphone silences the first.
    */
   async openSpares(audio) {
-    if (navigator.audioSession) return;
-    const using = this.stream?.getAudioTracks()[0]?.getSettings();
-    const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-    for (const d of all) {
-      // "default" and "communications" repeat a real one; a loopback would hear the desk itself.
-      if (d.kind !== "audioinput" || (d.groupId && d.groupId === using?.groupId) || d.deviceId === using?.deviceId) continue;
-      if (/^(default|communications)$/.test(d.deviceId) || /stereo mix|loopback|blackhole/i.test(d.label)) continue;
+    // By name: mics on one sound card share a group, and the default's name ends with the real one's.
+    const using = this.stream?.getAudioTracks()[0]?.label || "";
+    for (const d of await listMics()) {
+      // A loopback would hear the desk itself.
+      if (using.endsWith(d.label) || /stereo mix|loopback|blackhole/i.test(d.label)) continue;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: d.deviceId } } }).catch(() => null);
       if (!stream) continue;
       if (this.closed || !this.ctx || !this.spares) {
@@ -286,7 +298,8 @@ export class DeepgramListener {
       this.source.connect(this.processor);
       this.spares = this.spares.filter((x) => x !== s);
       this.dropSpares();
-      savedMic(s.d.deviceId);
+      savedMic(`~${s.d.deviceId}`);
+      this.events.onMic?.(s.d.label);
       return;
     }
   }

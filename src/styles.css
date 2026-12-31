@@ -1524,6 +1524,9 @@ select.bd-in option{background:var(--panel);color:var(--text)}
 .talk-mode-seg button.on{color:var(--brass);background:var(--brass-dim);border-color:rgba(59,130,246,.35)}
 .talk-mode-seg button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 .talk-mode-note{font-size:11.5px;color:var(--muted);line-height:1.45}
+.talk-mics{display:flex;align-items:center;gap:8px}
+.talk-mics select{flex:1;min-width:0}
+.talk-mics meter{flex:none;width:70px;height:12px}
 /* the bar's hands-free switch: a lit dot when the mic stays open */
 .talk-bar-mode{
   flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;cursor:pointer;
