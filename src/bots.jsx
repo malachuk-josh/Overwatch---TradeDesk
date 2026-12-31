@@ -60,7 +60,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
   const nameOf = (id) => rows.find((r) => r.id === id)?.name || id;
   const kindOf = (id) => rows.find((r) => r.id === id)?.kind;
   const missing = [
-    !setup.broker && "Add ALPACA_PAPER_KEY and ALPACA_PAPER_SECRET in Vercel (paper keys only), then redeploy.",
+    !setup.broker && `This site can't see ${(setup.missing || ["ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"]).join(" or ")}. In Vercel, check the name is exactly that and that Production is ticked, then redeploy.${setup.similar?.length ? ` It does see ${setup.similar.join(", ")}.` : ""}`,
     !setup.schedule && "Add CRON_SECRET in Vercel so the scheduled checks can run, then redeploy.",
     !setup.ai && "Add ANTHROPIC_API_KEY so the desk leads can decide.",
     !setup.options && "Your Alpaca paper account isn't allowed to buy options. In Alpaca, open Account, then Configure, and set options trading to level 2 or higher.",

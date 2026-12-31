@@ -5,8 +5,17 @@ const DATA = "https://data.alpaca.markets";
 
 /** The paper account the bots share. Its default $100,000 covers every bot's premiums at once. */
 export function account(env = process.env) {
-  const a = { key: env.ALPACA_PAPER_KEY, secret: env.ALPACA_PAPER_SECRET };
+  const a = { key: env.ALPACA_PAPER_KEY?.trim(), secret: env.ALPACA_PAPER_SECRET?.trim() };
   return a.key && a.secret ? a : null;
+}
+
+/** Which key names this server can't see, and any similar names it can. Names only, never values. */
+export function keyNames(env = process.env) {
+  const wanted = ["ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"];
+  return {
+    missing: wanted.filter((name) => !env[name]?.trim()),
+    similar: Object.keys(env).filter((name) => /alpaca|apca/i.test(name) && !wanted.includes(name)).sort().slice(0, 6),
+  };
 }
 
 async function call(account, url, { method = "GET", body } = {}) {

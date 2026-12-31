@@ -328,6 +328,12 @@ describe("the paper desk", () => {
     delete process.env.ALPACA_PAPER_KEY; at("10:05");
     expect(jsonBody(await tick()).data.message).toMatch(/Waiting for the Alpaca/);
     expect((await post("status")).data.setup.broker).toBe(false);
+    process.env.APCA_API_KEY_ID = "sekrit-value";
+    const mine = (await post("status")).data.setup;
+    expect(mine).toMatchObject({ missing: ["ALPACA_PAPER_KEY"], similar: ["APCA_API_KEY_ID"] });
+    expect(JSON.stringify(mine)).not.toMatch(/sekrit/);
+    expect((await post("status", "someone")).data.setup.missing).toBeUndefined();
+    delete process.env.APCA_API_KEY_ID;
     process.env.ALPACA_PAPER_KEY = "paper";
     vi.stubGlobal("fetch", vi.fn(async () => reply({ message: "unauthorized" }, 401)));
     expect((await tick()).statusCode).toBe(502);
