@@ -494,7 +494,7 @@ async function status(req, uid) {
     profitDays: profitDays(state),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.
-    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note }) => ({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note })),
+    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt }) => ({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt })),
     notes: state.notes.filter((n) => BOTS[n.bot]).slice(-12).reverse(),
     notebooks: Object.keys(BOTS).map((id) => ({ id, entries: readNotebook(state, id) })).filter((n) => n.entries.length),
   };
