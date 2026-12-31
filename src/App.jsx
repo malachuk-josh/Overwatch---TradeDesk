@@ -7551,7 +7551,7 @@ export default function Overwatch() {
     }
   }, [auth.signedIn, auth.userId, auth.getToken]);
 
-  const syncAll = async ({ silent = false } = {}) => {
+  const syncAll = async ({ silent = false, opening = false } = {}) => {
     if (!silent) notify("Syncing the desk — three feeds in flight", "ok");
     const [marketData, newsData, pointsData] = await Promise.all([
       refreshMarket(), refreshNews(), refreshPoints(),
@@ -7566,14 +7566,15 @@ export default function Overwatch() {
       if (r.every(Boolean) && !degraded.length) notify("Desk synced — all feeds live", "ok");
       else if (r.some(Boolean)) notify(`Desk synced with degraded data${degraded.length ? ` · ${[...new Set(degraded)].join(", ")}` : ""}`, "err");
       else notify("Sync failed — hit sync again", "err");
-    }
+    } else if (opening && !r.some(Boolean)) notify("The desk couldn't load. Pull down to try again.", "err");
     return r.every(Boolean) && !degraded.length;
   };
 
   useEffect(() => {
     if (!storageReady || autoSyncStarted.current) return;
     autoSyncStarted.current = true;
-    syncAll();
+    // A phone opens quietly: the sync that comes with opening the app speaks up only if nothing loaded.
+    syncAll({ silent: winW <= 760, opening: true });
   }, [storageReady]);
 
   // Pre-warm the economic-calendar embed during idle time after first render, so opening the Calendar
