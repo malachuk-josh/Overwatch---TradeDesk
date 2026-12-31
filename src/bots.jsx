@@ -125,6 +125,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
 
       <section className="card bots-pad">
         <h3>Today's decisions</h3>
+        <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results.</p>
         {Object.entries(today).filter(([, d]) => d.action).length === 0 && <p>None yet. The desk leads decide between 10 AM and noon ET on trading days; the scalper trades when its setup appears.</p>}
         {Object.entries(today).filter(([, d]) => d.action).map(([id, d]) => (
           <div className="bots-row" key={id}>

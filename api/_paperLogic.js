@@ -27,6 +27,7 @@ export const RULES = Object.freeze({
   leadsFrom: 10 * 60, leadsUntil: 12 * 60, // minutes after midnight ET
   flatBeforeClose: 40,    // minutes; runs can start 15 minutes late, so leave room
   noEntryBeforeClose: 60,
+  remembered: 20,         // how many of its own past trades a lead sees in full
   enoughTrades: 50,       // fewer closed trades than this is too early to judge
 });
 
@@ -143,6 +144,35 @@ export function applyOrders(trade, entry, stop = null, closes = []) {
     trade.entry = round(trade.entry);
   }
   return trade;
+}
+
+const tally = (list) => {
+  const rs = list.map((t) => t.r).filter(Number.isFinite);
+  return { trades: list.length, won: list.filter((t) => t.pnl > 0).length, averageR: rs.length ? round(rs.reduce((a, b) => a + b, 0) / rs.length) : null };
+};
+const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold at the end of the day" };
+
+/**
+ * What a lead is shown of its own past before it decides, or null when there's nothing yet. Only its own
+ * trades from earlier days: never another bot's, and never the standings.
+ */
+export function ownRecord(state, bot, day) {
+  const closed = closedOf(state, bot).filter((t) => t.day < day);
+  const refused = Object.entries(state.days).filter(([d, all]) => d < day && all[bot]?.refused).sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(-5).map(([d, all]) => ({ day: d, action: all[bot].action, why: all[bot].refused }));
+  if (!closed.length && !refused.length) return null;
+  const groups = {};
+  for (const t of closed) (groups[`${t.symbol} ${t.side}`] ||= []).push(t);
+  return {
+    overall: tally(closed),
+    byDirection: Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, tally(list)])),
+    endedBy: closed.reduce((n, t) => { const k = ENDED[t.how] || "closed"; return { ...n, [k]: (n[k] || 0) + 1 }; }, {}),
+    recentTrades: closed.slice(-RULES.remembered).map((t) => ({
+      day: t.day, symbol: t.symbol, side: t.side, priceAtEntry: t.spot ?? null, stop: t.stop, target: t.target, priceAtExit: t.exitSpot ?? null,
+      ended: ENDED[t.how] || "closed", profit: t.pnl, r: t.r, ...(t.reason ? { yourReason: t.reason } : {}),
+    })),
+    notTaken: refused,
+  };
 }
 
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
