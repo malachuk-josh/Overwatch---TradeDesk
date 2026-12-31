@@ -2,6 +2,7 @@
 // under the same rules.
 //
 //   GET   the scheduled run (Vercel Schedules, every 15 minutes in market hours). Needs CRON_SECRET.
+//   GET   ?op=recap&edition=premarket|wrap   the newsletters' section, read-only. Needs ARCHIVE_INGEST_SECRET.
 //   POST  { op: "status" }                     signed-in: standings, trades, today's decisions
 //   POST  { op: "alerts" }                     signed-in: the bots' price alerts (empty unless you own the desk)
 //   POST  { op: "dismiss", ids }               the owner: remove some of them
@@ -13,8 +14,9 @@
 // way is picked up by the next one instead of trading twice.
 import { authUserEmail, authUserId, json, redisCmd } from "./_userStore.js";
 import { consumeRateLimit } from "./archive/_shared.js";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import * as broker from "./_alpaca.js";
+import { recap } from "./_paperRecap.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
 import { BOTS, RULES, applyOrders, blocked, emptyState, equityOf, exitReason, hourBars, isOpen, orderDone, ownRecord, pickContract, planProblem, standings } from "./_paperLogic.js";
 import {
@@ -345,6 +347,11 @@ export async function check() {
 
 /* --------------------------------- HTTP --------------------------------- */
 
+const holds = (req, secret) => {
+  const given = Buffer.from(String(req.headers?.authorization || "")), wanted = Buffer.from(`Bearer ${secret}`);
+  return Boolean(secret) && given.length === wanted.length && timingSafeEqual(given, wanted);
+};
+
 const isOwner = async (req, uid) => {
   const id = String(process.env.ARCHIVE_ADMIN_USER_ID || "").trim();
   if (id) return uid === id;
@@ -375,6 +382,12 @@ async function status(req, uid) {
 
 export default async function handler(req, res) {
   try {
+    if (req.method === "GET" && req.query?.op === "recap") {
+      if (!holds(req, process.env.ARCHIVE_INGEST_SECRET)) return json(res, 401, { error: "Newsletter secret required" });
+      const { edition } = req.query;
+      if (!["premarket", "wrap"].includes(edition)) return json(res, 400, { error: "edition must be premarket or wrap" });
+      return json(res, 200, { data: recap(await loadState(), edition, btEt(Date.now() / 1000).day) });
+    }
     if (req.method === "GET") {
       const secret = process.env.CRON_SECRET || "";
       if (!secret || String(req.headers?.authorization || "") !== `Bearer ${secret}`) return json(res, 401, { error: "Schedule secret required" });
