@@ -64,6 +64,20 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
   const { setup, rows, trades, today, rules, notes, owner, notebooks = [] } = data;
   const nameOf = (id) => rows.find((r) => r.id === id)?.name || id;
   const kindOf = (id) => rows.find((r) => r.id === id)?.kind;
+  // Anything still open belongs with today's, whenever it was opened.
+  const etDay = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const isCurrent = (t) => t.day === etDay || !["closed", "void"].includes(t.status);
+  const current = trades.filter(isCurrent), earlier = trades.filter((t) => !isCurrent(t));
+  const tradeRow = (t) => (
+    <div className="bots-row" key={t.id}>
+      <Mark id={t.bot} kind={kindOf(t.bot)} />
+      <div>
+        <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)}
+        <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
+        <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
+      </div>
+    </div>
+  );
   const missing = [
     !setup.broker && `This site can't see ${(setup.missing || ["ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"]).join(" or ")}. In Vercel, check the name is exactly that and that Production is ticked, then redeploy.${setup.similar?.length ? ` It does see ${setup.similar.join(", ")}.` : ""}`,
     !setup.schedule && "Add CRON_SECRET in Vercel so the scheduled checks can run, then redeploy.",
@@ -124,6 +138,12 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
       </section>
 
       <section className="card bots-pad">
+        <h3>Today's trades</h3>
+        {!current.length && <p>No trades yet today.</p>}
+        {current.map(tradeRow)}
+      </section>
+
+      <section className="card bots-pad">
         <h3>Today's decisions</h3>
         <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results.</p>
         {Object.entries(today).filter(([, d]) => d.action).length === 0 && <p>None yet. The desk leads decide between 10 AM and noon ET on trading days; the scalper trades when its setup appears.</p>}
@@ -151,20 +171,12 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         ))}
       </section>
 
-      <section className="card bots-pad">
-        <h3>Trades</h3>
-        {!trades.length && <p>No trades yet.</p>}
-        {trades.map((t) => (
-          <div className="bots-row" key={t.id}>
-            <Mark id={t.bot} kind={kindOf(t.bot)} />
-            <div>
-              <b>{nameOf(t.bot)}</b> {t.qty} × {t.symbol} {t.strike} {t.side === "long" ? "call" : "put"} at {t.entry?.toFixed(2)}
-              <span className={`bots-res ${t.status === "closed" ? tone(t.pnl) : ""}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : "open"}</span>
-              <p>{shortDay(t.day)} · expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"} at ${t.exit.toFixed(2)}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
-            </div>
-          </div>
-        ))}
-      </section>
+      {earlier.length > 0 && (
+        <section className="card bots-pad">
+          <h3>Earlier trades</h3>
+          {earlier.map(tradeRow)}
+        </section>
+      )}
 
       {owner && notes.length > 0 && (
         <section className="card bots-pad">
