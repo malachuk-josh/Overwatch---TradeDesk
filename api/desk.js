@@ -1,5 +1,6 @@
 import { authUserId, redisCmd, RedisError } from "./_userStore.js";
 import { randomBytes } from "node:crypto";
+import { marketSession } from "../src/marketHours.js";
 import { saveThesisRun, thesisRunEntry, validRunId } from "./_thesisRuns.js";
 
 const SYMBOLS = {
@@ -3619,26 +3620,8 @@ const stanceRead = ({ lean, risk, baseScore, finalScore }) => {
   return `${leanText} ${riskText} Final stance is ${finalDirection}.`;
 };
 
-const currentSessionLabel = () => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const get = (type) => parts.find((part) => part.type === type)?.value || "";
-  const weekday = get("weekday");
-  const mins = Number(get("hour")) * 60 + Number(get("minute"));
-  if (["Sat", "Sun"].includes(weekday)) return "CLOSED";
-  if (mins >= 240 && mins < 570) return "PRE-MARKET";
-  if (mins >= 570 && mins < 960) return "MARKET OPEN";
-  if (mins >= 960 && mins < 1200) return "AFTER-HOURS";
-  return "CLOSED";
-};
-
 const timingContext = (timing = {}, market = {}) => {
-  const session = timing.session || currentSessionLabel();
+  const session = timing.session || marketSession().label;
   const generatedAt = timing.generatedAt || `${new Date().toLocaleString("en-US", { timeZone: "America/New_York", weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} ET`;
   const staleCashRisk = timing.staleCashRisk ?? session !== "MARKET OPEN";
   const note = timing.timingNote || (staleCashRisk

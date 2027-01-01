@@ -82,6 +82,7 @@ import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
+import { futuresOpen, marketSession } from "./marketHours.js";
 import { PHONE_MAX, SPLIT_MIN, TAB_IDS, defaultSplit, opensRight, placeOf, saveSplit, savedSplit, shownTab, startLayout, subKey, tabsFor, viewOn } from "./layout.js";
 import { pointedRight, scrollPage, sectionsOn } from "./pageScroll.js";
 
@@ -572,26 +573,6 @@ const nyClock = () => {
   return `${String(p.h).padStart(2, "0")}:${String(p.m).padStart(2, "0")}:${p.s}`;
 };
 
-const marketSession = () => {
-  const { wd, h, m } = nyParts();
-  if (["Sat", "Sun"].includes(wd)) return { label: "CLOSED", tone: "off" };
-  const mins = h * 60 + m;
-  if (mins >= 240 && mins < 570) return { label: "PRE-MARKET", tone: "warn" };
-  if (mins >= 570 && mins < 960) return { label: "MARKET OPEN", tone: "live" };
-  if (mins >= 960 && mins < 1200) return { label: "AFTER-HOURS", tone: "warn" };
-  return { label: "CLOSED", tone: "off" };
-};
-
-// CME Globex hours (ET): Sun 18:00 → Fri 17:00, with a daily 17:00–18:00 maintenance halt.
-const futuresOpenNow = () => {
-  const { wd, h, m } = nyParts();
-  const mins = h * 60 + m;
-  if (wd === "Sat") return false;
-  if (wd === "Sun") return mins >= 1080;        // opens 18:00 Sun
-  if (wd === "Fri") return mins < 1020;         // closes 17:00 Fri
-  return !(mins >= 1020 && mins < 1080);        // Mon–Thu: open except the 17:00–18:00 halt
-};
-
 const FUTURES_SYMBOLS = new Set(["ES", "NQ", "YM", "RTY", "GC", "CL", "DXY", "US10Y"]);
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH"]);
 
@@ -599,7 +580,7 @@ const CRYPTO_SYMBOLS = new Set(["BTC", "ETH"]);
 // crypto is 24/7, and cash indexes / ETFs only count their regular session.
 const symbolMarketOpen = (symbol) => {
   if (CRYPTO_SYMBOLS.has(symbol)) return true;
-  if (FUTURES_SYMBOLS.has(symbol)) return futuresOpenNow();
+  if (FUTURES_SYMBOLS.has(symbol)) return futuresOpen();
   return marketSession().tone === "live";
 };
 
@@ -1359,24 +1340,26 @@ const DeskClock = ({ compact = false }) => {
     const id = setInterval(() => {
       setClock(nyClock());
       const next = marketSession();
-      setSession((current) => (current.label === next.label && current.tone === next.tone ? current : next));
+      setSession((current) => (current.label === next.label && current.holiday === next.holiday ? current : next));
     }, 1000);
     return () => clearInterval(id);
   }, []);
+  const label = session.holiday ? "HOLIDAY" : session.label;
+  const closedFor = session.holiday ? `Markets are closed for ${session.holiday}` : session.label;
   if (compact) {
     return (
-      <span className={`bd-session bd-session-${session.tone}`} title={`${session.label} · ${clock} ET`}>
+      <span className={`bd-session bd-session-${session.tone}`} title={`${closedFor} · ${clock} ET`}>
         <span className={`bd-dot ${session.tone === "live" ? "dot-live" : session.tone === "warn" ? "dot-warn" : "dot-off"}`} />
-        {session.label.replace(/^MARKET /, "").replace("AFTER-HOURS", "AFTER").replace("PRE-MARKET", "PRE")} {String(clock).slice(0, 5)}
+        {label.replace(/^MARKET /, "").replace("AFTER-HOURS", "AFTER").replace("PRE-MARKET", "PRE")} {String(clock).slice(0, 5)}
       </span>
     );
   }
   return (
     <>
       <span className="bd-clock">{clock}<span>ET</span></span>
-      <span className={`bd-session bd-session-${session.tone}`}>
+      <span className={`bd-session bd-session-${session.tone}`} title={closedFor}>
         <span className={`bd-dot ${session.tone === "live" ? "dot-live" : session.tone === "warn" ? "dot-warn" : "dot-off"}`} />
-        {session.label}
+        {label}
       </span>
     </>
   );

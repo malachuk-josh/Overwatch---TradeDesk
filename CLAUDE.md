@@ -15,6 +15,7 @@ React + Vite trading intelligence dashboard. Fetches live market data, synthesiz
 /api/voice.js             Voice desk: talk to the desk leads (op-routed; see below)
 /src/personas.js          The five desk leads as the app shows them: name, style, mark, colour
 /api/_personas.js         The same leads plus their character prompts (server-only, import-only)
+/src/marketHours.js       When US markets trade: holidays and early closes worked out by rule, for app and server
 /src/homeLogic.js         Pure logic for Today, the bias strip, the briefing and the track record
 /src/home.jsx             Those screens: TodayTab, BiasStrip, LevelSheet, BriefingPlayer, TrackRecordCard
 /api/_deskTools.js        The app actions the desk leads can take by voice (import-only)

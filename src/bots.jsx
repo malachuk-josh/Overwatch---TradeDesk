@@ -8,6 +8,7 @@ import Users from "lucide-react/dist/esm/icons/users.mjs";
 import { LeadMark } from "./home.jsx";
 import { PERSONAS } from "./personas.js";
 import { PnlCalendar } from "./pnlCalendar.jsx";
+import { marketSession } from "./marketHours.js";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push.js";
 
 const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
@@ -41,13 +42,6 @@ export const callPaper = async (op, getToken, extra = {}) => {
   return body.data;
 };
 
-/** Regular hours for stocks and options, New York time. */
-const marketHours = () => {
-  const et = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
-  const m = et.getHours() * 60 + et.getMinutes();
-  return et.getDay() % 6 !== 0 && m >= 570 && m < 976;
-};
-
 /** What the account is worth right now, with its latest session as a line. Green when it's up, red when it's down. */
 const AccountValue = ({ first, getToken }) => {
   const [acct, setAcct] = useState(first);
@@ -55,7 +49,7 @@ const AccountValue = ({ first, getToken }) => {
   useEffect(() => {
     let last = Date.now(), asking = false;
     const id = setInterval(async () => {
-      if (asking || document.visibilityState !== "visible" || Date.now() - last < (marketHours() ? 9_500 : 59_500)) return;
+      if (asking || document.visibilityState !== "visible" || Date.now() - last < (marketSession().tone === "live" ? 9_500 : 59_500)) return;
       asking = true; last = Date.now();
       try { const next = (await callPaper("account", getToken)).account; if (next) setAcct(next); } catch { /* keep the last value */ }
       asking = false;
