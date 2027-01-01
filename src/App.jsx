@@ -2645,7 +2645,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
   // Section-collapse state. These hooks must run before any early return so the hook order stays
   // stable across the idle/loading/error → ready transitions (Rules of Hooks).
   const [tickersOpen, setTickersOpen] = usePersistentState("overwatch:sec:snapshot", false); // Market snapshot — collapsed by default
-  const [marketFilter, setMarketFilter] = usePersistentState("overwatch:snap:filter", "all"); // snapshot "Markets" dropdown (expanded only)
+  const [marketFilter, setMarketFilter] = usePersistentState("overwatch:snap:markets", "etfs"); // snapshot "Markets" dropdown (expanded only). The old key had "all" saved on every device
   const [hiddenGroups, setHiddenGroups] = usePersistentState("overwatch:snap:hidden", []); // groups excluded from the "All markets" view
   const [showStrip, setShowStrip] = usePersistentState("overwatch:snap:strip", true); // 7-session candle strip on each card
   const [stripPeriod, setStripPeriod] = usePersistentState("overwatch:snap:stripperiod", "d"); // d = daily, w = weekly candles in the strip
