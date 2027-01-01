@@ -221,7 +221,7 @@ the connection drops or the page reloads. Put cloud library data on screen only 
 
 `GET /api/desk?op=algocron` is the scheduled VIX Range check (Vercel Cron, same function — not a new serverless file). It journals the default SPY · 1h scalper even when no browser is polling. Set `CRON_SECRET`; Vercel sends it as `Authorization: Bearer …`. On the Hobby plan each cron expression runs at most once per day, any time inside that hour, so the schedule is several weekday checks rather than every bar.
 
-Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `stale`, or `sample`. Unofficial feeds (TradingView scanner, TradingView economic calendar, CNN Fear & Greed) retry, then serve a last-good Redis copy stamped with `cachedAt`. The sample tape is only used when there is no last-good copy, and the UI badge names that state.
+Market, news, and points responses carry `_meta.quality` of `live`, `partial`, `stale`, or `sample`. The usual 15-minute delay on free quotes still counts as `live` (`_meta.note` says how many); a missing or older one makes it `partial`. Unofficial feeds (TradingView scanner, TradingView economic calendar, CNN Fear & Greed) retry, then serve a last-good Redis copy stamped with `cachedAt`. The sample tape is only used when there is no last-good copy, and the UI badge names that state.
 
 ### Environment Variables (Vercel)
 

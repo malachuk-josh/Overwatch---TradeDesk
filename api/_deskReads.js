@@ -159,7 +159,7 @@ export async function marketSection({ section: what, symbol, search }, desk) {
     return levels;
   }
   const { market, news, points } = await desk.deskSnapshot();
-  const quality = { asOf: market._meta?.asOf || market.asOf, prices: market._meta?.quality, news: news._meta?.quality, internals: points._meta?.quality };
+  const quality = { asOf: market._meta?.asOf || market.asOf, prices: market._meta?.quality, pricesNote: market._meta?.note, news: news._meta?.quality, internals: points._meta?.quality };
   switch (what) {
     case "board": return { quality, summary: market.summary, fearGreed: market.fearGreed, tickers: (market.tickers || []).map((t) => ({ symbol: t.symbol, name: t.name, price: t.price, changePct: t.changePct, open: t.dayOpen, high: t.dayHigh, low: t.dayLow, previousClose: t.previousClose })), mostTraded: market.hot };
     case "sectors": {

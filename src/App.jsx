@@ -1317,6 +1317,7 @@ const Freshness = ({ at, quality }) => {
   const shown = declared === "live" && ageMin >= 30 ? "stale" : declared;
   const detail = [
     (at?.errors || []).filter(Boolean).join(" · "),
+    at?.note,
     at?.label ? `last synced ${at.label}${ageMin >= 2 ? `, ${ageMin}m ago` : ""}` : "",
   ].filter(Boolean).join(" · ");
   return (
@@ -7449,6 +7450,7 @@ export default function Overwatch() {
           quality: meta.quality || "live",
           sources: meta.sources || [],
           errors: meta.errors || [],
+          note: meta.note || "",
         },
       });
       return data;

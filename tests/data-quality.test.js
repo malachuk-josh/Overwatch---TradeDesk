@@ -22,6 +22,17 @@ describe("desk data-quality contract", () => {
     expect(meta.errors).toContain("No dated market headlines were published in the last 24 hours");
   });
 
+  it("calls the board partial when a quote is missing or too old, not for the usual 15-minute delay", () => {
+    const quote = (symbol, o = {}) => ({ symbol, price: 100, source: "scanner", delaySec: 900, delayed: true, ...o });
+    const meta = (...extra) => qualityMeta("market", { quoteFeed: "live", sectorFeed: "live", tickers: [quote("IWM", { source: "finnhub", delaySec: 0, delayed: false }), quote("SPX"), ...extra] });
+
+    expect(meta()).toMatchObject({ quality: "live", note: "1 of 2 quotes are on a delay, normally 15 minutes" });
+    expect(meta().errors).toBeUndefined();
+    expect(meta(quote("ES", { delaySec: 1800 }))).toMatchObject({ quality: "partial", errors: ["ES price is 30 minutes old"] });
+    expect(meta(quote("CL", { price: null, _stale: true, source: null, delaySec: null }))).toMatchObject({ quality: "partial", errors: ["CL quote unavailable"] });
+    expect(meta(quote("NQ", { source: "scanner-cache" })).quality).toBe("partial");
+  });
+
   it("propagates sample component provenance through a partial points feed", () => {
     const meta = qualityMeta("points", {
       spx: { spot: 6000 },
