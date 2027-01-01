@@ -1,41 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { emptyState, profitDays } from "../api/_paperLogic.js";
-import { monthGrid, openDay, short, stepMonth } from "../src/pnlCalendar.jsx";
+import { emptyState, profitDays, recordBalance, tradesOn } from "../api/_paperLogic.js";
+import { monthGrid, stepMonth } from "../src/pnlCalendar.jsx";
 
 const closed = (bot, day, pnl, over = {}) => ({ bot, day, status: "closed", pnl, ...over });
+const one = (pnl, n = 1, open = n ? 0 : 1) => ({ pnl, closed: n, open });
 
 describe("the profit calendar", () => {
-  it("counts closed trades on the day they closed, without retired bots or open trades", () => {
+  it("counts closed trades on the day they closed, without retired bots", () => {
     const trades = [closed("jack", "2026-12-31", 1700), closed("scalper", "2026-12-31", -200), closed("scalper", "2026-12-31", 50), closed("coin", "2026-12-31", -900),
       closed("swing", "2026-12-28", 400, { exitAt: "2026-12-31T19:00:00Z" }), { bot: "mike", day: "2026-12-31", status: "open" }];
-    expect(profitDays({ ...emptyState(1), trades })).toEqual({ "2026-12-31": { jack: [1700], scalper: [-200, 50], swing: [400] } });
+    expect(profitDays({ ...emptyState(1), trades })).toEqual({ "2026-12-31": { jack: one(1700), scalper: one(-150, 2), swing: one(400), mike: one(0, 0) } });
   });
 
-  it("lays a month out in trading weeks with totals", () => {
-    const days = { "2026-12-01": { jack: [100] }, "2026-12-04": { jack: [-40], mike: [-10] }, "2026-12-31": { mike: [500] }, "2027-01-04": { jack: [9] } };
+  it("gives a trade held for days what it moved on each, and a holiday nothing", () => {
+    const swing = { bot: "swing", day: "2026-12-31", status: "open", contract: "Q", qty: 2, entry: 15.07 };
+    const state = { ...emptyState(1), trades: [closed("jack", "2026-12-31", 11025, { exitAt: "2026-12-31T19:00:00Z" }), swing] };
+    const at = (last) => ({ Q: { last } });
+    const thursday = { jack: one(11025), swing: one(-352, 0) };
+    expect(profitDays(state, at(13.31))).toEqual({ "2026-12-31": thursday });
+    // On the holiday, January's page still shows the whole week.
+    expect(monthGrid(profitDays(state, at(13.31)), "2027-01").weeks[0]).toMatchObject({ pnl: 10673, trades: 1 });
+    recordBalance(state, at(13.31), "2027-01-01", 1, false);
+    expect(profitDays(state, at(13.31))).toEqual({ "2026-12-31": thursday });
+    recordBalance(state, at(14), "2027-01-04", 2, true);
+    expect(profitDays(state, at(14.31))).toEqual({ "2026-12-31": thursday, "2027-01-04": { swing: one(200, 0) } });
+    recordBalance(state, at(14.31), "2027-01-04", 3, false);
+    Object.assign(swing, { status: "closed", pnl: 86, exitAt: "2027-01-05T15:00:00Z" });
+    expect(profitDays(state)).toEqual({ "2026-12-31": thursday, "2027-01-04": { swing: one(200, 0) }, "2027-01-05": { swing: one(238) } });
+    // Picking a day shows that day's side of the trade.
+    expect(tradesOn(state, "2026-12-31").map((t) => [t.bot, t.dayPnl, t.held])).toEqual([["jack", 11025, false], ["swing", -352, true]]);
+    expect(tradesOn(state, "2027-01-05").map((t) => [t.bot, t.dayPnl, t.held])).toEqual([["swing", 238, false]]);
+  });
+
+  it("keeps the last session's mark when the first check since then is on a new day", () => {
+    const swing = { bot: "swing", day: "2026-12-31", status: "open", contract: "Q", qty: 2, entry: 15.07, mark: 13.31 };
+    const state = { ...emptyState(1), trades: [swing], balance: { day: "2026-12-31", base: 1_000_000, line: [[1, 999_648]] } };
+    recordBalance(state, { Q: { last: 14.31 } }, "2027-01-04", 2, true);
+    expect(swing.dayEnd).toEqual({ "2026-12-31": -352, "2027-01-04": -152 });
+  });
+
+  it("lays a month out in whole trading weeks, and counts only its own days in the month", () => {
+    const days = { "2026-11-30": { jack: one(7) }, "2026-12-01": { jack: one(100) }, "2026-12-04": { jack: one(-40), mike: one(-10) }, "2026-12-31": { mike: one(500) }, "2027-01-01": { jack: one(9) } };
     const { weeks, total } = monthGrid(days, "2026-12");
     expect(weeks).toHaveLength(5);
-    expect(weeks[0].days[0]).toBeNull(); // December 2026 starts on a Tuesday
-    expect(weeks[0]).toMatchObject({ pnl: 50, trades: 3 });
-    expect(weeks[4].days[3]).toMatchObject({ day: "2026-12-31", pnl: 500 });
-    expect(weeks[4].days[4]).toBeNull();
-    expect(total).toEqual({ pnl: 550, trades: 4, open: 0, openPnl: 0, green: 2, red: 1 });
-    expect(monthGrid(days, "2026-12", "jack").total).toEqual({ pnl: 60, trades: 2, open: 0, openPnl: 0, green: 1, red: 1 });
-    expect(monthGrid({}, "2027-05").weeks[0].days[0].n).toBe(3); // May 2027 starts on a weekend
+    expect(weeks[0].days[0]).toMatchObject({ day: "2026-11-30", inMonth: false, pnl: 7 });
+    expect(weeks[0]).toMatchObject({ pnl: 57, trades: 4 });
+    expect(weeks[4]).toMatchObject({ pnl: 509, trades: 2 });
+    expect(total).toEqual({ pnl: 550, trades: 4, green: 2, red: 1 });
+    expect(monthGrid(days, "2026-12", "jack").total).toEqual({ pnl: 60, trades: 2, green: 1, red: 1 });
+    expect(monthGrid({}, "2027-05").weeks[0].days[0].day).toBe("2027-05-03"); // starts on a Saturday
+    expect(monthGrid({}, "2027-08").weeks[0].days[0].day).toBe("2027-08-02"); // starts on a Sunday
   });
 
-  it("counts an open trade at its current price on the latest trading day", () => {
-    const days = { "2026-12-31": { jack: [100] } }, open = { swing: -44 };
-    expect(monthGrid(days, "2026-12", "", open, "2026-12-31").total).toEqual({ pnl: 56, trades: 1, open: 1, openPnl: -44, green: 1, red: 0 });
-    const swing = monthGrid(days, "2026-12", "swing", open, "2026-12-31");
-    expect(swing.weeks[4]).toMatchObject({ pnl: -44, trades: 0, open: 1 });
-    expect(swing.weeks[4].days[3]).toMatchObject({ pnl: -44, trades: 0, open: 1 });
-    expect(monthGrid(days, "2026-12", "jack", open, "2026-12-31").total.open).toBe(0);
-    expect(["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(openDay)).toEqual(["2027-01-01", "2027-01-01", "2027-01-01", "2027-01-04"]);
-  });
-
-  it("shortens amounts and steps across years", () => {
-    expect([950, 999.6, 1738, 9960, -12400, 0].map(short)).toEqual(["+$950", "+$1.0k", "+$1.7k", "+$10k", "−$12k", "$0"]);
+  it("steps across years", () => {
     expect([stepMonth("2026-12", 1), stepMonth("2027-01", -1)]).toEqual(["2027-01", "2026-12"]);
   });
 });

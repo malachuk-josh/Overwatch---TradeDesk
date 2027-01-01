@@ -183,7 +183,9 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - The owner can turn on push notifications per device (`api/_push.js`, `src/push.js`, `public/sw.js`). Each run
   announces trades that opened or closed since the last one, once each (`told` on the trade). The signing keys
   are generated and kept in Redis. `sw.js` must never get a fetch handler, or it could pin an old version.
-- The P&L calendar (`src/pnlCalendar.jsx`) counts closed trades on the day they closed (`profitDays`) and open ones at their current price on the latest trading day (`openPnl`), always marked as open.
+- The P&L calendar (`src/pnlCalendar.jsx`) shows each day's profit with its closed and open trade counts; picking a day opens its trades (`op: "day"`, `tradesOn`). `profitDays` counts a trade held for days by what
+  it moved on each (`dayEnd` on the trade, written by `recordBalance`), so a past day never changes. A holiday gets nothing. Weeks add up all
+  five days, even across two months; the month's total counts only its own days.
 - Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser

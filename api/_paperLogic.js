@@ -199,18 +199,15 @@ export function ownRecord(state, bot, day) {
   };
 }
 
-/** Profit of every closed trade by the day it closed: { day: { bot: [profit, …] } }. Retired bots are left out. */
-export function profitDays(state) {
-  const days = {};
-  for (const t of closedOf(state)) if (BOTS[t.bot]) ((days[closeDay(t)] ||= {})[t.bot] ||= []).push(t.pnl);
-  return days;
-}
-
 /** An open trade's profit so far, or null when there's no price for its contract. */
 export function openProfit(t, prices = {}) {
   const last = ["open", "closing"].includes(t.status) ? prices[t.contract]?.last : null;
   return last > 0 && t.entry > 0 ? round((last - t.entry) * t.qty * 100) : null;
 }
+
+const isHeld = (t) => ["open", "closing"].includes(t.status);
+/** An open trade's profit so far, at the last price we knew when there's no price now. */
+const heldProfit = (t, prices) => openProfit(t, prices) ?? openProfit(t, { [t.contract]: { last: t.mark } });
 
 /** What the one account behind all the bots started with. */
 export const ACCOUNT_START = 1_000_000;
@@ -221,8 +218,7 @@ const shownTrades = (state) => ({ ...state, trades: state.trades.filter((t) => B
 /** Every closed trade plus what's open at its latest known price. */
 function bookValue(all, prices = {}) {
   const state = shownTrades(all);
-  const open = state.trades.filter((t) => ["open", "closing"].includes(t.status));
-  const openPnl = open.reduce((s, t) => s + (openProfit(t, prices) ?? openProfit(t, { [t.contract]: { last: t.mark } }) ?? 0), 0);
+  const openPnl = state.trades.filter(isHeld).reduce((s, t) => s + (heldProfit(t, prices) ?? 0), 0);
   return round(ACCOUNT_START + closedOf(state).reduce((s, t) => s + t.pnl, 0) + openPnl);
 }
 
@@ -242,7 +238,17 @@ function sessionFromTrades(all) {
  * last one's closing balance. Checks after the close still count for that day; other closed days add nothing.
  */
 export function recordBalance(state, prices, day, now, marketOpen) {
-  for (const t of state.trades) if (["open", "closing"].includes(t.status) && prices[t.contract]?.last > 0) t.mark = prices[t.contract].last;
+  const held = state.trades.filter(isHeld);
+  // Each open trade's profit at the end of the session, so the calendar can tell one day's move from the next.
+  const endDay = (again) => {
+    const on = state.balance?.day;
+    for (const t of held) {
+      const profit = heldProfit(t, {});
+      if (on >= t.day && profit != null && (again || t.dayEnd?.[on] == null)) t.dayEnd = { ...t.dayEnd, [on]: profit };
+    }
+  };
+  endDay(false);
+  for (const t of held) if (prices[t.contract]?.last > 0) t.mark = prices[t.contract].last;
   const value = bookValue(state, prices);
   if (!state.balance) {
     state.balance = sessionFromTrades(state);
@@ -250,7 +256,44 @@ export function recordBalance(state, prices, day, now, marketOpen) {
   }
   if (marketOpen && state.balance?.day !== day) state.balance = { day, base: state.balance ? state.balance.line.at(-1)?.[1] ?? state.balance.base : ACCOUNT_START, line: [] };
   if (state.balance?.day === day) state.balance.line.push([now, value]);
+  endDay(state.balance?.day === day);
   return value;
+}
+
+/** What a trade made on each trading day it was on: [{ day, pnl, closed }]. So a past day never changes. */
+function tradeDays(t, session, prices) {
+  const closed = t.status === "closed";
+  if (!closed && !isHeld(t)) return [];
+  const last = closed ? closeDay(t) : session > t.day ? session : t.day;
+  const marks = Object.entries(t.dayEnd || {}).filter(([d]) => d < last).sort(([a], [b]) => (a < b ? -1 : 1));
+  const now = closed ? t.pnl : heldProfit(t, prices);
+  // With no price at all, the last day hasn't moved from the one before.
+  const steps = [...marks, [last, now ?? marks.at(-1)?.[1] ?? 0]];
+  return steps.map(([day, profit], i) => ({ day, pnl: round(profit - (steps[i - 1]?.[1] ?? 0)), closed: closed && i === steps.length - 1 }));
+}
+const lastSession = (state) => (state.balance || sessionFromTrades(state))?.day || "";
+
+/**
+ * What each bot made on each trading day: { day: { bot: { pnl, closed, open } } }, with how many trades it closed
+ * that day and how many it was still holding at the end of it. Retired bots are left out.
+ */
+export function profitDays(state, prices = {}) {
+  const days = {}, session = lastSession(state);
+  for (const t of shownTrades(state).trades) {
+    for (const d of tradeDays(t, session, prices)) {
+      const sum = (days[d.day] ||= {})[t.bot] ||= { pnl: 0, closed: 0, open: 0 };
+      sum.pnl = round(sum.pnl + d.pnl);
+      sum[d.closed ? "closed" : "open"] += 1;
+    }
+  }
+  return days;
+}
+
+/** One day's trades, each with what it made that day and whether it was still on when the day ended. */
+export function tradesOn(state, day, prices = {}) {
+  const session = lastSession(state);
+  return shownTrades(state).trades.flatMap((t) => tradeDays(t, session, prices).filter((d) => d.day === day)
+    .map((d) => ({ ...t, dayPnl: d.pnl, held: !d.closed, openPnl: openProfit(t, prices) })));
 }
 
 /** The balance now, how far it is from the close before the latest session, and the line between the two. */

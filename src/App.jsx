@@ -4809,7 +4809,7 @@ const OptionsCalculator = ({ env, setEnv, opt, setOpt, onReset, live, feedOn = f
    TAB — THESIS LAB
    ================================================================ */
 
-const ThesisTab = ({ right = false, instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, notify, auth, onArmAlert = null }) => {
+const ThesisTab = ({ right = false, theme, instrument, setInstrument, secondary, setSecondary, weights, setWeights, lean, setLean, risk, setRisk, notes, setNotes, persona, setPersona, thesis, onGenerate, onLogTrade, history, viewing, setViewing, onDeleteHist, anyData, generateBlockedReason, deskTools, setDeskTools, market, news, points, onGoLibrary, notify, auth, onArmAlert = null }) => {
   const pillarScores = useMemo(() => computePillarFactorScores({ market, news, points }), [market, news, points]);
   // Nothing generated this session and nothing explicitly recalled — default to the most recent
   // archived thesis (newest-first) rather than an empty prompt, same unwrap as the Library's row click.
@@ -4932,7 +4932,7 @@ const ThesisTab = ({ right = false, instrument, setInstrument, secondary, setSec
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {toolSeg}
-        <BotsTab auth={auth} notify={notify} signIn={<GatedSignIn label="Sign in to see the bots" />} />
+        <BotsTab auth={auth} notify={notify} theme={theme} signIn={<GatedSignIn label="Sign in to see the bots" />} />
       </div>
     );
   }
@@ -8357,6 +8357,7 @@ export default function Overwatch() {
       case "thesis":
         return (
           <ThesisTab
+ theme={theme}
             right={nav === setSplitTab}
             instrument={instrument} setInstrument={setInstrument}
             secondary={secondary} setSecondary={setSecondary}

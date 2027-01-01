@@ -115,7 +115,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
   switch (what) {
     case "overview": {
       const board = standings(state, prices);
-      const days = Object.entries(profitDays(state)).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 20);
+      const days = Object.entries(profitDays(state, prices)).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 20);
       return {
         today, lastCheck: time(state.checkedAt), startedOn: time(state.startedAt), paused: state.paused, problem: state.error || null,
         ...(worth ? { accountValueNow: worth.value, accountChange: worth.change, accountChangePct: worth.changePct, accountChangeOn: worth.day } : {}),
@@ -124,7 +124,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
         openTrades: trades.filter(isOpen).map((t) => tradeView(t, prices)),
         closedToday: trades.filter((t) => t.status === "closed" && closeDay(t) === today).map((t) => tradeView(t, prices)),
         decisionsToday: decisions(today),
-        closedProfitByDay: Object.fromEntries(days.map(([d, bots]) => [d, Object.fromEntries(Object.entries(bots).filter(([id]) => mine(id)).map(([id, list]) => [BOTS[id].name, cents(list.reduce((a, b) => a + b, 0))]))])),
+        profitByDay: Object.fromEntries(days.map(([d, bots]) => [d, Object.fromEntries(Object.entries(bots).filter(([id]) => mine(id)).map(([id, d]) => [BOTS[id].name, d.pnl]))])),
       };
     }
     case "trades": {

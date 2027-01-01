@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -512,6 +512,10 @@ export async function paperFacts(req, uid) {
   return { account, worth: balanceNow(state, prices), state, prices, today: btEt(Date.now() / 1000).day, owner: await isOwner(req, uid) };
 }
 
+/** What the app shows of a trade: no order ids. */
+const tradeView = ({ id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt }) =>
+  ({ id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt });
+
 async function status(req, uid) {
   const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
   return {
@@ -520,10 +524,10 @@ async function status(req, uid) {
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
     ...standings(state, prices),
-    profitDays: profitDays(state),
+    profitDays: profitDays(state, prices),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.
-    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map((t) => ({ ...t, openPnl: openProfit(t, prices) })).map(({ id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, r, reason, note, entryAt, exitAt }) => ({ openPnl, id, bot, day, status: st, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, r, reason, note, entryAt, exitAt })),
+    trades: state.trades.filter((t, i, all) => BOTS[t.bot] && (isOpen(t) || i >= all.length - 60)).reverse().map((t) => tradeView({ ...t, openPnl: openProfit(t, prices) })),
     notes: state.notes.filter((n) => BOTS[n.bot]).slice(-12).reverse(),
     notebooks: Object.keys(BOTS).map((id) => ({ id, entries: readNotebook(state, id) })).filter((n) => n.entries.length),
   };
@@ -547,10 +551,16 @@ export default async function handler(req, res) {
     const uid = await authUserId(req);
     if (!uid) return json(res, 401, { error: "Sign in to see the paper desk" });
     const op = req.body?.op;
-    if (!["status", "account", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
-    const scope = op === "account" ? "account" : ["status", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
+    if (!["status", "account", "day", "alerts", "dismiss", "check", "pause", "resume", "reset", "push-status", "push-on", "push-off"].includes(op)) return json(res, 400, { error: "Unknown operation" });
+    const scope = op === "account" ? "account" : ["status", "day", "alerts", "push-status"].includes(op) ? "read" : op === "dismiss" ? "dismiss" : "write";
     if (!(await consumeRateLimit(req, res, { scope: `paper-${scope}`, identity: uid, limit: scope === "write" ? 10 : 60 }))) return json(res, 429, { error: "Too many requests" });
     if (op === "account") return json(res, 200, { data: { account: await balance() } });
+    if (op === "day") {
+      const { day } = req.body;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return json(res, 400, { error: "Pick a day" });
+      const state = await loadState();
+      return json(res, 200, { data: { trades: tradesOn(state, day, await pricesFor(broker.account(), holding(state))).map(tradeView) } });
+    }
     if (op === "alerts") {
       const owner = await isOwner(req, uid);
       return json(res, 200, { data: { owner, alerts: owner ? await readAlerts() : [] } });

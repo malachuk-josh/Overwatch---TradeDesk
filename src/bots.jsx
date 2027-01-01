@@ -100,7 +100,7 @@ const PushSwitch = ({ getToken, notify }) => {
   );
 };
 
-export const BotsTab = ({ auth, notify, signIn = null }) => {
+export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
@@ -149,6 +149,24 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
       </div>
     </div>
   );
+  // The same trade as one day saw it: what it made that day, and its sale only if that's the day it was sold.
+  const dayRow = (t) => {
+    const all = t.status === "closed" ? t.pnl : t.openPnl;
+    return (
+      <div className="bots-row" key={t.id}>
+        <Mark id={t.bot} kind={kindOf(t.bot)} />
+        <div>
+          <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b>
+          <span className={`bots-res ${tone(t.dayPnl)}`}>{money(t.dayPnl)}{t.held ? " open" : ""}</span>
+          <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b></p>
+          {!t.held && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit?.toFixed(2)}</b> · {HOW[t.how] || "closed"}{t.r != null && ` · ${t.r.toFixed(2)}R`}</p>}
+          <p>Expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.note ? ` · ${t.note}` : ""}</p>
+          {all != null && Math.round(all) !== Math.round(t.dayPnl) && <p>The whole trade {t.status === "closed" ? "made" : "so far"}: <b className={tone(all)}>{money(all)}</b></p>}
+          {t.reason && <p>{t.reason}</p>}
+        </div>
+      </div>
+    );
+  };
   const missing = [
     !setup.broker && `This site can't see ${(setup.missing || ["ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"]).join(" or ")}. In Vercel, check the name is exactly that and that Production is ticked, then redeploy.${setup.similar?.length ? ` It does see ${setup.similar.join(", ")}.` : ""}`,
     !setup.schedule && "Add CRON_SECRET in Vercel so the scheduled checks can run, then redeploy.",
@@ -213,7 +231,7 @@ export const BotsTab = ({ auth, notify, signIn = null }) => {
         {current.map(tradeRow)}
       </section>
 
-      <PnlCalendar days={data.profitDays || {}} rows={rows} today={etDay} open={Object.fromEntries(trades.filter((t) => ["open", "closing"].includes(t.status)).map((t) => [t.bot, rows.find((r) => r.id === t.bot)?.openPnl || 0]))} />
+      <PnlCalendar days={data.profitDays || {}} rows={rows} today={etDay} theme={theme} row={dayRow} load={async (day) => (await callPaper("day", getToken, { day })).trades} />
 
       <section className="card bots-pad">
         <h3>Today's decisions</h3>

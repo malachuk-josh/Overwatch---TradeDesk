@@ -147,8 +147,7 @@ describe("the account's balance", () => {
   it("adds up every trade before anything was written down", () => {
     expect(balanceNow(book(), at(13.31))).toEqual({ value: 1010673, change: 10673, changePct: 1.07, day: "2026-12-31", line: [1000000, 1002160, 1006200, 1009848, 1011025, 1010673] });
     // The P&L calendar's own sum for the day.
-    const closed = Object.values(profitDays(book())["2026-12-31"]).flat().reduce((a, b) => a + b, 0);
-    expect(closed + standings(book(), at(13.31)).rows.find((r) => r.id === "swing").openPnl).toBe(10673);
+    expect(Object.values(profitDays(book(), at(13.31))["2026-12-31"]).reduce((s, d) => s + d.pnl, 0)).toBe(10673);
   });
   it("measures a new session from the last one's close, and leaves a holiday alone", () => {
     const state = book();

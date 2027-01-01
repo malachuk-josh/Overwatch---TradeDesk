@@ -80,7 +80,7 @@ describe("the leads read the paper desk", () => {
     expect(data.standings).toHaveLength(Object.keys(BOTS).length);
     expect(data.openTrades).toEqual([expect.objectContaining({ bot: "Jack", contract: "SPY 722 put, expires 2027-01-05", priceNow: 6, openProfit: 1000, underlyingNow: 722, stop: 728, target: 715, stopRestingAtBroker: true })]);
     expect(data.closedToday).toEqual([expect.objectContaining({ bot: "Cousin Mike", profit: -1000, ended: "hit the plan's stop" })]);
-    expect(data.closedProfitByDay).toEqual({ [day]: { "Cousin Mike": -1000 } });
+    expect(data.profitByDay).toEqual({ [day]: { "Cousin Mike": -1000, Jack: 1000 } });
     expect(data.decisionsToday.map((d) => d.bot)).toEqual(["Jack", "Professor Lou", "Desk Swing Trader"]);
   });
 

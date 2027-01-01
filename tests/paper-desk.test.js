@@ -237,6 +237,14 @@ describe("the paper desk", () => {
     expect(data.account.line[0]).toBe(1_000_000);
     expect((await post("account")).data.account).toEqual(data.account);
     expect((await post("account", null)).code).toBe(401);
+    // The calendar's day, and its pop-up, add up to the same change.
+    const sum = (list) => Math.round(list.reduce((n, d) => n + d, 0) * 100) / 100;
+    const ofDay = (await post("day", "owner", { day: "2027-01-05" })).data.trades;
+    expect(sum(Object.values(data.profitDays["2027-01-05"]).map((d) => d.pnl))).toBe(data.account.change);
+    expect(sum(ofDay.map((t) => t.dayPnl))).toBe(data.account.change);
+    expect(ofDay.length).toBeGreaterThan(0);
+    expect(ofDay[0]).not.toHaveProperty("orderId");
+    expect((await post("day", "owner", { day: "x" })).code).toBe(400);
     premium += 1; at("10:20"); await tick();
     const later = (await post("status")).data;
     expect(later.account.value).toBe(total(later));
