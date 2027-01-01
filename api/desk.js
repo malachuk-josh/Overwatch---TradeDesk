@@ -4079,25 +4079,29 @@ async function saveSharedThesis(thesis, uid) {
   return { id, url: `/api/thesis/${id}`, expiresInDays: 90 };
 }
 
+// Free index and futures quotes always run 15 minutes behind. That is normal; anything older is a problem.
+const USUAL_DELAY_SEC = 900;
+
 export const qualityMeta = (operation, data, overrides = {}) => {
   const fetchedAt = new Date().toISOString();
   let quality = "live";
   let asOf = typeof data?.asOf === "string" ? data.asOf : undefined;
   let sources = [];
   let errors = [];
+  let note = "";
 
   if (operation === "market") {
     const tickers = Array.isArray(data?.tickers) ? data.tickers : [];
     const sample = data?.quoteFeed === "sample" || /sample/i.test(String(data?.asOf || "")) || /sample/i.test(String(data?.summary || ""));
     const missing = tickers.filter((item) => item?._stale || !Number.isFinite(Number(item?.price)));
-    const sourceMap = new Map();
+    const sourceMap = new Map(), late = [];
     for (const item of tickers) {
       const name = item?.source || (sample ? "sample" : "unavailable");
       const source = sourceMap.get(name) || { name, count: 0, quality: sample || name === "sample" ? "sample" : name === "scanner-cache" ? "stale" : "live", staleAgeSec: 0 };
       source.count += 1;
       const age = Number(item?.delaySec);
       if (!sample && (item?._stale || !Number.isFinite(Number(item?.price)) || name === "scanner-cache")) source.quality = "stale";
-      else if (!sample && name !== "finnhub" && Number.isFinite(age) && age >= 60) source.quality = "stale";
+      else if (!sample && name !== "finnhub" && Number.isFinite(age) && age > USUAL_DELAY_SEC) { source.quality = "stale"; late.push(`${item.symbol} price is ${Math.round(age / 60)} minutes old`); }
       source.staleAgeSec = Math.max(source.staleAgeSec, Number.isFinite(age) ? age : 0);
       sourceMap.set(name, source);
     }
@@ -4114,7 +4118,9 @@ export const qualityMeta = (operation, data, overrides = {}) => {
       : data?.quoteFeed === "stale" || !tickers.length || available <= 0 ? "stale"
         : missing.length || sectorsSample || sectorsStale || fearSample || fearStale || hasStale ? "partial"
           : "live";
-    errors = missing.slice(0, 20).map((item) => `${item?.symbol || "symbol"} quote unavailable`);
+    errors = [...missing.map((item) => `${item?.symbol || "symbol"} quote unavailable`), ...late].slice(0, 20);
+    const delayed = tickers.filter((item) => item?.delayed && !missing.includes(item)).length;
+    if (!sample && delayed) note = `${delayed} of ${tickers.length} quotes are on a delay, normally 15 minutes`;
     if (data?.quoteFeed === "stale") errors.push("Quotes are a last-good cache, not a live scan");
     if (fearStale) errors.push("Fear & Greed is a last-good cache");
   } else if (operation === "news") {
@@ -4159,7 +4165,7 @@ export const qualityMeta = (operation, data, overrides = {}) => {
     quality = data ? "live" : "stale";
     sources = [{ name: "market providers", quality }];
   }
-  return { quality, fetchedAt, ...(asOf ? { asOf } : {}), ...(sources.length ? { sources } : {}), ...(errors.length ? { errors } : {}), ...overrides };
+  return { quality, fetchedAt, ...(asOf ? { asOf } : {}), ...(sources.length ? { sources } : {}), ...(errors.length ? { errors } : {}), ...(note ? { note } : {}), ...overrides };
 };
 
 const attachQuality = (operation, data, overrides = {}) => {
