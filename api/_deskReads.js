@@ -3,7 +3,7 @@
 // reads the same records the app's own screens do. The turn's snapshot stays small; these fill it in.
 import { CARD_HELP } from "../src/cardHelp.js";
 import { redisCmd } from "./_userStore.js";
-import { BOTS, RULES, closeDay, isOpen, profitDays, readNotebook, standings } from "./_paperLogic.js";
+import { BOTS, RULES, closeDay, isOpen, orderTypes, profitDays, readNotebook, standings } from "./_paperLogic.js";
 import { readAlerts, standing } from "./_botAlerts.js";
 import { loadThesisRuns, mergeThesisRuns } from "./_thesisRuns.js";
 import { isSafeId } from "./archive/_shared.js";
@@ -103,7 +103,7 @@ function tradeView(t, prices) {
     bot: BOTS[t.bot].name, day: t.day, status: t.status,
     contract: `${t.symbol} ${t.strike} ${t.side === "long" ? "call" : "put"}, expires ${t.expiry}`, contracts: t.qty, side: t.side,
     pricePaid: t.entry, ...(t.entry ? { cost: cents(t.entry * t.qty * 100) } : {}), underlyingAtEntry: t.spot, stop: t.stop, target: t.target, amountRisked: t.risk,
-    bought: time(t.entryAt),
+    bought: time(t.entryAt), boughtWith: `${orderTypes(t).entryType} order`, ...(t.status === "closed" ? { soldWith: `${orderTypes(t).exitType} order` } : {}),
     ...(isOpen(t) ? {
       priceNow: live ?? "no live quote", underlyingNow: prices[t.symbol]?.last ?? null,
       openProfit: live && t.entry ? cents((live - t.entry) * left * 100) : null, stopRestingAtBroker: Boolean(t.resting),

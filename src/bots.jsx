@@ -17,6 +17,9 @@ const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Ma
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
 const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value", desk: "closed by the desk", held: "held as long as the rules allow" };
+const ORDER = { market: ["MKT", "Market order"], limit: ["LMT", "Limit order"], stop: ["STP", "The safety stop: a stop order, which sells at the market once it's hit"], stop_limit: ["STP LMT", "Stop-limit order"] };
+/** The kind of order that filled, as the broker recorded it. */
+const OrderType = ({ type }) => ORDER[type] ? <span className="bots-ord" title={ORDER[type][1]}>{ORDER[type][0]}</span> : null;
 const CALL = { pass: "PASSED", long: "CALL", short: "PUT", hold: "HOLDING", close: "CLOSED IT" };
 const fillTime = (at) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -135,8 +138,8 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
       <div>
         <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b> at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
         <span className={`bots-res ${tone(t.status === "closed" ? t.pnl : t.openPnl)}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : t.status === "submitting" ? "waiting to fill" : t.openPnl == null ? "open" : `${money(t.openPnl)} open`}</span>
-        {["open", "closing", "closed"].includes(t.status) && <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b></p>}
-        {t.status === "closed" && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit.toFixed(2)}</b></p>}
+        {["open", "closing", "closed"].includes(t.status) && <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b><OrderType type={t.entryType} /></p>}
+        {t.status === "closed" && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit.toFixed(2)}</b><OrderType type={t.exitType} /></p>}
         {t.status === "submitting" && <p>Order sent {shortDay(t.day)}. Alpaca hasn't filled it yet.</p>}
         {t.status === "void" && <p>Order sent {shortDay(t.day)}, never filled.</p>}
         <p>Expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
@@ -152,8 +155,8 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         <div>
           <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b>
           <span className={`bots-res ${tone(t.dayPnl)}`}>{money(t.dayPnl)}{t.held ? " open" : ""}</span>
-          <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b></p>
-          {!t.held && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit?.toFixed(2)}</b> · {HOW[t.how] || "closed"}{t.r != null && ` · ${t.r.toFixed(2)}R`}</p>}
+          <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b><OrderType type={t.entryType} /></p>
+          {!t.held && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit?.toFixed(2)}</b><OrderType type={t.exitType} /> · {HOW[t.how] || "closed"}{t.r != null && ` · ${t.r.toFixed(2)}R`}</p>}
           <p>Expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.note ? ` · ${t.note}` : ""}</p>
           {all != null && Math.round(all) !== Math.round(t.dayPnl) && <p>The whole trade {t.status === "closed" ? "made" : "so far"}: <b className={tone(all)}>{money(all)}</b></p>}
           {t.reason && <p>{t.reason}</p>}
