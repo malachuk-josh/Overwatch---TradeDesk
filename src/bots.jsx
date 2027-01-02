@@ -204,7 +204,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         <div className="bots-head">
           <h3>Forward test {data.paused && <span className="chip">PAUSED</span>}</h3>
           <AccountValue first={data.account} getToken={getToken} />
-          <p>{data.checkedAt ? `Running since ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. ` : ""}The bots trade paper money, only buy SPY and QQQ options, and risk about {rules.riskPct}% a trade. The swing trader trades options on 20 stocks, mostly big tech and AI, and can hold five trades at once.{" "}
+          <p>{data.checkedAt ? `Running since ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. ` : ""}The bots trade paper money, only buy SPY and QQQ options, and risk about {rules.riskPct}% a trade. The swing trader can hold five trades at once: up to four on 20 stocks, mostly big tech and AI, and one on SPY or QQQ.{" "}
             {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
         </div>
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}

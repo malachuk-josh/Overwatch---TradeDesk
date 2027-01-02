@@ -160,7 +160,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
     case "alerts": return owner ? standing(await readAlerts(), state.trades).filter((a) => mine(a.by)).map((a) => ({ bot: BOTS[a.by].name, symbol: a.symbol, level: a.level, when: a.dir, why: a.label, set: time(a.armedAt) })) : "Only the desk's owner can see the bots' alerts.";
     default: return {
       ...RULES, times: "Minutes in the rules are after midnight, New York time.",
-      how: `Each bot has its own fake money at a real broker and buys calls or puts on SPY and QQQ. The Desk Swing Trader trades options on these 20 stocks instead: ${SWING_STOCKS.map((s) => `${s.symbol} ${s.name}`).join(", ")}. It holds up to five trades at once, one per symbol, each risking the same 2%, and sells before a company reports earnings. Everything is checked about every 15 minutes in market hours. Trades close the same day, except the Desk Swing Trader's, where all five leads give views once a day, after their own trades, and Jack decides what to open, close or keep.`,
+      how: `Each bot has its own fake money at a real broker and buys calls or puts on SPY and QQQ. The Desk Swing Trader keeps one place for SPY or QQQ, which can sit empty. Its other four places are for options on these 20 stocks: ${SWING_STOCKS.map((s) => `${s.symbol} ${s.name}`).join(", ")}. It holds up to five trades at once, one per symbol, each risking the same 2%, and sells before a company reports earnings. Everything is checked about every 15 minutes in market hours. Trades close the same day, except the Desk Swing Trader's, where all five leads give views once a day, after their own trades, and Jack decides what to open, close or keep.`,
       bots: Object.values(BOTS),
     };
   }
