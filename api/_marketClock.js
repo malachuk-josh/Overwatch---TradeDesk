@@ -45,10 +45,16 @@ export function marketClock(now = Date.now()) {
   return { now, stocks, futures, text: lines.join("\n") };
 }
 
-/** Which session a price is from, or "" when its market is trading now. */
-export function priceFrom(symbol, clock) {
-  if (CRYPTO.has(symbol)) return "";
-  const market = FUTURES.has(symbol) ? clock.futures : clock.stocks;
+/**
+ * Which session a price is from, or "" when it's live. `age` (seconds) is set only on a price served from the
+ * last saved copy because the feed was down: it isn't the close unless it was saved after the close.
+ */
+export function priceFrom(symbol, clock, age = 0) {
+  const market = CRYPTO.has(symbol) ? { open: true } : FUTURES.has(symbol) ? clock.futures : clock.stocks;
+  const saved = clock.now - Number(age) * 1000;
+  if (Number(age) > 0 && (market.open || saved < market.closedAt + STEP)) { // quotes run 15 minutes behind
+    return `saved copy from ${et(saved, { weekday: "short", month: "short", day: "numeric" })}, ${time(saved)}: the feed is down, so this is neither live nor the close`;
+  }
   return market.open ? "" : `${et(market.closedAt, { weekday: "short", month: "short", day: "numeric" })} close`;
 }
 
@@ -66,9 +72,11 @@ export function newsTiming(at, clock) {
 export function dateSnapshot(context, clock) {
   if (!context || typeof context !== "object" || Array.isArray(context)) return context;
   const each = (list, f) => (Array.isArray(list) ? list.map((x) => (x && typeof x === "object" ? f(x) : x)) : list);
-  const dated = (symbol) => { const from = priceFrom(symbol, clock); return from ? { from } : {}; };
+  // Sectors and VIX come from the same feed as the board, so they're as old as its oldest saved price.
+  const oldest = Math.max(0, ...(Array.isArray(context.board) ? context.board : []).map((x) => Number(x?.age) || 0));
+  const dated = (symbol, age = oldest) => { const from = priceFrom(symbol, clock, age); return from ? { from } : {}; };
   const out = { ...context };
-  if (context.board) out.board = each(context.board, (x) => ({ ...x, ...dated(x.s) }));
+  if (context.board) out.board = each(context.board, ({ age, ...x }) => ({ ...x, ...dated(x.s, age || 0) }));
   if (context.sectors) out.sectors = each(context.sectors, (x) => ({ ...x, ...dated("SPY") }));
   if (context.vix && typeof context.vix === "object") out.vix = { ...context.vix, ...dated("VIX") };
   if (context.headlines) out.headlines = each(context.headlines, ({ at, ...x }) => ({ ...x, ...newsTiming(at, clock) }));

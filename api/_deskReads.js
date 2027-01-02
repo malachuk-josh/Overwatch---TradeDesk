@@ -170,14 +170,15 @@ export async function marketSection({ section: what, symbol, search }, desk, clo
     return { ...levels, asOf: undefined, marketClock: clock.text };
   }
   const { market, news, points } = await desk.deskSnapshot();
-  const from = (s) => priceFrom(s, clock) || undefined;
+  const saved = (t) => (t?.source === "scanner-cache" ? t.delaySec : 0);
+  const from = (s, age, sample = market.quoteFeed === "sample") => (sample ? "sample data, not a real price" : priceFrom(s, clock, age) || undefined);
   // The feed's own "as of" is when it was fetched, which reads as live when the market is closed.
   const quality = { marketClock: clock.text, prices: market._meta?.quality, pricesNote: market._meta?.note, news: news._meta?.quality, internals: points._meta?.quality };
   switch (what) {
-    case "board": return { quality, summary: market.summary, fearGreed: market.fearGreed, tickers: (market.tickers || []).map((t) => ({ symbol: t.symbol, name: t.name, price: t.price, changePct: t.changePct, from: from(t.symbol), open: t.dayOpen, high: t.dayHigh, low: t.dayLow, previousClose: t.previousClose })), mostTraded: market.hot };
+    case "board": return { quality, summary: market.summary, fearGreed: market.fearGreed, tickers: (market.tickers || []).map((t) => ({ symbol: t.symbol, name: t.name, price: t.price, changePct: t.changePct, from: from(t.symbol, saved(t)), open: t.dayOpen, high: t.dayHigh, low: t.dayLow, previousClose: t.previousClose })), mostTraded: market.hot };
     case "sectors": {
       const r = await desk.fetchSectorRotation().catch(() => null);
-      return { quality, latestSession: market.sectors, latestSessionFrom: from("SPY"), weeklyRotation: r ? { read: r.read, asOf: r.asOf, sectors: r.sectors.map((s) => ({ symbol: s.symbol, name: s.name, quadrant: s.quadrant, headingFor: s.heading })) } : "unavailable right now" };
+      return { quality, latestSession: market.sectors, latestSessionFrom: from("SPY", market.sectorFeed === "stale" ? Math.max(0, ...(market.tickers || []).map(saved)) : 0, market.sectorFeed === "sample"), weeklyRotation: r ? { read: r.read, asOf: r.asOf, sectors: r.sectors.map((s) => ({ symbol: s.symbol, name: s.name, quadrant: s.quadrant, headingFor: s.heading })) } : "unavailable right now" };
     }
     case "internals": return { quality, internals: points.internals, vix: points.vix };
     case "positioning": return { quality, positioning: points.positioning };

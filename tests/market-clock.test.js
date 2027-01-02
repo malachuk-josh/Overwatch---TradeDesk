@@ -31,6 +31,22 @@ describe("the market clock the leads are given", () => {
     expect(["CL", "SPY", "US10Y", "BTC"].map((s) => priceFrom(s, shut))).toEqual(["Thu, Dec 31 close", "Thu, Dec 31 close", "Thu, Dec 31 close", ""]);
     expect(["CL", "SPY"].map((s) => priceFrom(s, open))).toEqual(["", ""]);
   });
+  it("never calls a price saved before the bell the close, or a saved one live", () => {
+    const evening = at("2027-01-04T19:00:00-05:00"), age = (iso) => (evening.now - Date.parse(iso)) / 1000;
+    expect(priceFrom("SPY", evening, age("2027-01-04T10:30:00-05:00"))).toMatch(/^saved copy from Mon, Jan 4, 10:30 AM ET/);
+    expect(priceFrom("SPY", evening, age("2027-01-04T16:05:00-05:00"))).toMatch(/^saved copy/); // 15 minutes behind: still before the bell
+    expect(priceFrom("SPY", evening, age("2027-01-04T16:30:00-05:00"))).toBe("Mon, Jan 4 close");
+    for (const s of ["CL", "BTC"]) expect(priceFrom(s, evening, 3600)).toMatch(/^saved copy from Mon, Jan 4, 6:00 PM ET/);
+    const out = dateSnapshot({ board: [{ s: "SPY", px: 1, age: age("2027-01-04T10:30:00-05:00") }, { s: "QQQ", px: 2 }], sectors: [{ n: "Energy" }] }, evening);
+    expect(out.board[0]).not.toHaveProperty("age");
+    expect([out.board[0].from, out.sectors[0].from].every((x) => x.startsWith("saved copy"))).toBe(true);
+    expect(out.board[1].from).toBe("Mon, Jan 4 close");
+  });
+  it("marks saved and sample prices in what the leads look up", async () => {
+    const board = async (market) => (await marketSection({ section: "board" }, { deskSnapshot: async () => ({ market, news: {}, points: {} }) }, at("2027-01-04T19:00:00-05:00"))).tickers[0].from;
+    expect(await board({ quoteFeed: "stale", tickers: [{ symbol: "SPY", source: "scanner-cache", delaySec: 30600 }] })).toMatch(/^saved copy from Mon, Jan 4, 10:30 AM/);
+    expect(await board({ quoteFeed: "sample", tickers: [{ symbol: "SPY" }] })).toMatch(/sample data/);
+  });
   it("flags news that came out after the markets last traded", () => {
     const shut = at(NEW_YEAR);
     expect(newsTiming(sec("2027-01-01T18:45:00-05:00"), shut)).toEqual({ published: "Fri, Jan 1, 6:45 PM ET", notTradedYetBy: "stocks and futures" });

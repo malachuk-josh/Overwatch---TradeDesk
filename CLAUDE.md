@@ -68,7 +68,7 @@ runs on the server. When a screen gains data worth asking about, add it there. T
 Every turn carries the market clock (`api/_marketClock.js`): the New York date, whether stocks and futures are open, the last session and
 the next one, from the server's clock and `src/marketHours.js`. Feeds stamp a price with when it was fetched, so outside trading hours
 `dateSnapshot` marks each price with the session it is `from`, and flags headlines that came out after markets last traded
-(`notTradedYetBy`). `read_market` does the same. Give any new price or dated item the leads can see the same treatment, and never pass a fetch time as a price's time.
+(`notTradedYetBy`). A price from the last saved copy (feed down) says when it was saved, and sample prices are never sent. `read_market` does the same. Give any new price or dated item the leads can see the same treatment, and never pass a fetch time as a price's time.
 
 The desk shares one conversation. Each reply carries who said it (`by`), and `sanitizeHistory` shows a lead what the
 others said as lines they overheard, never as their own words. A hand-off sends the next lead a turn with `handoff`
