@@ -213,8 +213,8 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         {owner && <PushSwitch getToken={getToken} notify={notify} />}
       </section>
 
-      <section className="card bots-pad" aria-label="Standings">
-        <h3>Standings</h3>
+      <section className="card bots-pad" aria-label="Performance">
+        <h3>Performance</h3>
         <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start).</p>
         <div className="bots-scroll no-pull">
           <table className="bots-table">

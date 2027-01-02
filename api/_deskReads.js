@@ -12,7 +12,7 @@ import { dayName } from "../src/marketHours.js";
 import { marketClock, newsTiming, priceFrom } from "./_marketClock.js";
 
 const PAPER = {
-  overview: "standings, open trades with their live profit, today's decisions, profit by day, and whether the desk is running",
+  overview: "standings (the page's Performance card), open trades with their live profit, today's decisions, profit by day, and whether the desk is running",
   trades: "every trade with entry, exit, times, stop, target, result and the reason given; filter by bot, day or status",
   decisions: "what each bot decided and why, passes and refusals included, for the last ten trading days; the swing trade includes all five leads' views. Without a bot or day, only the latest three days come with reasons",
   notebooks: "the leads' own strategy notebooks",

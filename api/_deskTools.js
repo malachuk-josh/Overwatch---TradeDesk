@@ -42,7 +42,7 @@ export const DESK_TOOLS = Object.freeze([
   },
   {
     name: "scroll_page",
-    description: "Scroll the page they're looking at: to a section by its title from nav.sections (\"scroll down to the internals regime\", \"show me the standings\"), or up, down, to the top or to the bottom. For a section on a page that isn't on screen, use open_view with section instead.",
+    description: "Scroll the page they're looking at: to a section by its title from nav.sections (\"scroll down to the internals regime\", \"show me the performance card\"), or up, down, to the top or to the bottom. For a section on a page that isn't on screen, use open_view with section instead.",
     input_schema: { type: "object", properties: { section: { type: "string", description: "A title from nav.sections" }, to: { type: "string", enum: SCROLLS }, side: { type: "string", enum: ["left", "right"], description: "Split view only, when they name a side" } } },
   },
   {
