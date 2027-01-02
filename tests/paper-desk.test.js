@@ -346,6 +346,19 @@ describe("the paper desk", () => {
       expect(by("swing")).toHaveLength(1);
     });
 
+    it("arms its stop and target for the owner until it closes, while the day traders' alerts clear", async () => {
+      const armed = async () => (await post("alerts")).data.alerts.map((x) => `${x.by} ${x.level} ${x.dir}`).sort();
+      await enter();
+      expect(await armed()).toEqual(expect.arrayContaining(["swing 490 below", "swing 520 above"]));
+      at("15:25"); await tick(); at("16:05");
+      expect(await armed()).toEqual(["swing 490 below", "swing 520 above"]);
+      overnight(); next("2027-01-06T09:31:00-05:00", "2027-01-06T16:00:00-05:00");
+      await post("dismiss", "owner", { ids: [(await post("alerts")).data.alerts.find((x) => x.level === 520).id] }); await tick();
+      expect(await armed()).toEqual(["swing 490 below"]); // one you removed stays removed
+      answers.swing = { action: "close", reason: "Done." }; next("2027-01-06T12:05:00-05:00", closeAt); await tick();
+      expect((await armed()).filter((x) => x.startsWith("swing"))).toEqual([]);
+    });
+
     it("counts what an earlier day's stop already sold", async () => {
       await enter();
       const o = [...brokers.paper.orders.values()].find((x) => x.type === "stop" && x.client_order_id.includes("swing"));
@@ -448,12 +461,12 @@ describe("the paper desk", () => {
     expect((await post("dismiss", "someone", { ids: [alerts[0].id] })).code).toBe(403);
     expect((await post("dismiss", "owner", { ids: [alerts[0].id, "../x", 5] })).data.removed).toBe(1);
     expect((await post("alerts")).data.alerts).toHaveLength(2);
-    // The next day's alerts replace that bot's old ones only.
+    // The next day's alerts replace that bot's old ones, and yesterday's from a bot that gave no answer are gone.
     answers.Jack = { ...answers.Jack, alerts: [{ symbol: "SPY", level: 508, note: "New high" }] };
     answers["Uncle Jesse"] = 529;
     vi.setSystemTime(new Date("2027-01-06T10:05:00-05:00")); closeAt = "2027-01-06T16:00:00-05:00"; await tick();
     alerts = (await post("alerts")).data.alerts;
-    expect(alerts.map((a) => [a.by, a.level]).sort()).toEqual([["jack", 508], ["jesse", 497]]);
+    expect(alerts.map((a) => [a.by, a.level]).sort()).toEqual([["jack", 508]]);
   });
 
   it("trades even when an alert can't be saved", async () => {

@@ -3,7 +3,7 @@
 // reads the same records the app's own screens do. The turn's snapshot stays small; these fill it in.
 import { redisCmd } from "./_userStore.js";
 import { BOTS, RULES, closeDay, isOpen, profitDays, readNotebook, standings } from "./_paperLogic.js";
-import { readAlerts } from "./_botAlerts.js";
+import { readAlerts, standing } from "./_botAlerts.js";
 import { loadThesisRuns, mergeThesisRuns } from "./_thesisRuns.js";
 import { isSafeId } from "./archive/_shared.js";
 import { PERSONAS } from "./_personas.js";
@@ -151,7 +151,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
     }
     case "notebooks": return Object.fromEntries(Object.keys(BOTS).filter(mine).map((id) => [BOTS[id].name, readNotebook(state, id)]).filter(([, n]) => n.length));
     case "activity": return state.notes.filter((n) => mine(n.bot)).slice(-40).reverse().map((n) => ({ at: time(n.at), bot: BOTS[n.bot].name, note: n.text }));
-    case "alerts": return owner ? (await readAlerts()).filter((a) => mine(a.by)).map((a) => ({ bot: BOTS[a.by].name, symbol: a.symbol, level: a.level, when: a.dir, why: a.label, set: time(a.armedAt) })) : "Only the desk's owner can see the bots' alerts.";
+    case "alerts": return owner ? standing(await readAlerts(), state.trades).filter((a) => mine(a.by)).map((a) => ({ bot: BOTS[a.by].name, symbol: a.symbol, level: a.level, when: a.dir, why: a.label, set: time(a.armedAt) })) : "Only the desk's owner can see the bots' alerts.";
     default: return {
       ...RULES, times: "Minutes in the rules are after midnight, New York time.",
       how: "Each bot has its own fake money at a real broker and buys calls or puts on SPY and QQQ. Everything is checked about every 15 minutes in market hours. Trades close the same day, except the Desk Swing Trader's, where all five leads give a view and Jack decides.",

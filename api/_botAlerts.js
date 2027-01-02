@@ -1,7 +1,9 @@
 // Price alerts the bots set in the owner's account. Each bot has at most two standing: setting new ones
-// replaces its old ones, so levels never pile up or go stale. The app copies this list to every device
+// replaces its old ones, and they clear when its trade closes or the day ends (see standing). The app copies this list to every device
 // the owner is signed in on, and removing one there removes it here.
 import { redisCmd } from "./_userStore.js";
+import { isOpen } from "./_paperLogic.js";
+import { closeMinute } from "../src/marketHours.js";
 
 const KEY = "overwatch:paper:alerts";
 export const MAX_PER_BOT = 2;
@@ -28,6 +30,26 @@ export async function readAlerts() {
   return (Array.isArray(values) ? values : []).flatMap((v) => { try { return [JSON.parse(v)]; } catch { return []; } })
     .sort((a, b) => a.armedAt - b.armedAt);
 }
+
+/**
+ * The alerts still worth having. A bot's alerts stand while it has a trade on, overnight too. They clear once that
+ * trade closes. With no trade, they last until the closing bell of the day they were set.
+ */
+export function standing(alerts, trades, now = Date.now()) {
+  const et = (ms) => new Date(ms).toLocaleString("sv-SE", { timeZone: "America/New_York" });
+  const [day, clock] = et(now).split(" ");
+  const minute = Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+  return alerts.filter((a) => {
+    const own = trades.filter((t) => t.bot === a.by);
+    if (own.some(isOpen)) return true;
+    if (own.some((t) => t.status === "closed" && (t.exitAt ? Date.parse(t.exitAt) > a.armedAt : t.day === day))) return false;
+    return et(a.armedAt).startsWith(day) && minute < closeMinute(day);
+  });
+}
+
+/** The swing trade's own stop and target. It can be open for days, so these tell the owner when it gets there. */
+export const swingAlerts = (t) => [["stop", t.stop, t.side === "long"], ["target", t.target, t.side !== "long"]]
+  .map(([what, level, below]) => ({ symbol: t.symbol, level, dir: below ? "below" : "above", label: `Swing trade's ${what}` }));
 
 export async function removeAlerts(ids) {
   if (ids.length) await redisCmd(["HDEL", KEY, ...ids]);

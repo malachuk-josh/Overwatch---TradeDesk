@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
-import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts } from "./_botAlerts.js";
+import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts, standing, swingAlerts } from "./_botAlerts.js";
 import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
@@ -451,6 +451,9 @@ export async function check() {
       const retired = state.trades.filter((t) => t.status === "closed" && !BOTS[t.bot]).reduce((s, t) => s + t.pnl, 0);
       if (state.broker.equity > 0) console.log("paper desk balance is off Alpaca's by", (value + retired - state.broker.equity).toFixed(2));
     }
+    // Once per trade, so one the owner removes stays removed. If it fails, the next check tries again.
+    const swing = state.trades.find((t) => t.bot === "swing" && t.status === "open" && !t.alerted);
+    if (swing) await setBotAlerts("swing", swingAlerts(swing)).then(() => { swing.alerted = true; }, (error) => console.error("swing alerts failed:", error?.name));
     const news = tradeNews(state);
     await save(); // marked as announced first: a missed notification is better than a repeated one
     await send(news).catch((error) => console.error("push failed:", error?.name));
@@ -563,7 +566,7 @@ export default async function handler(req, res) {
     }
     if (op === "alerts") {
       const owner = await isOwner(req, uid);
-      return json(res, 200, { data: { owner, alerts: owner ? await readAlerts() : [] } });
+      return json(res, 200, { data: { owner, alerts: owner ? standing(await readAlerts(), (await loadState()).trades) : [] } });
     }
     if (op !== "status") {
       if (!(await isOwner(req, uid))) return json(res, 403, { error: "Only the desk's owner can do that" });
