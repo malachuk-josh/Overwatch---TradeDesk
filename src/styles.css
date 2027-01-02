@@ -1493,6 +1493,13 @@ select.bd-in option{background:var(--panel);color:var(--text)}
   animation:talkRise .18s ease-out;
 }
 @media(min-width:761px){.talk-panel{max-height:min(640px,calc(100dvh - 120px))}}
+/* expanded to read back: as tall as the screen allows, with the settings put away so the conversation gets the room */
+.talk-layer[data-big] .talk-panel{height:calc(100dvh - 116px - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px));max-height:none}
+.talk-layer[data-big] :is(.talk-mode,.talk-prefs,.talk-check,.talk-check-toggle){display:none}
+@media(min-width:761px){
+  .talk-layer[data-big][data-view="panel"]{width:min(760px,calc(100vw - 40px))}
+  .talk-layer[data-big] .talk-panel{height:calc(100dvh - 40px)}
+}
 .talk-panel>*{flex:none}
 .talk-panel>.talk-body{
   flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;

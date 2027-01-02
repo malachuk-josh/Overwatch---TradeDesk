@@ -31,6 +31,8 @@ import Send from "lucide-react/dist/esm/icons/send.mjs";
 import X from "lucide-react/dist/esm/icons/x.mjs";
 import Keyboard from "lucide-react/dist/esm/icons/keyboard.mjs";
 import ChevronDown from "lucide-react/dist/esm/icons/chevron-down.mjs";
+import Maximize2 from "lucide-react/dist/esm/icons/maximize-2.mjs";
+import Minimize2 from "lucide-react/dist/esm/icons/minimize-2.mjs";
 import RotateCcw from "lucide-react/dist/esm/icons/rotate-ccw.mjs";
 import { deskMemory } from "./memory.jsx";
 import { PERSONAS } from "./personas.js";
@@ -147,6 +149,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
   const [mode, setMode] = useState(storedMode);
   // "hidden": nothing on screen. "bar": the slim live bar. "panel": the whole conversation.
   const [view, setView] = useState("hidden");
+  // The panel opened up to read back through a long conversation. Stays as you left it until you reload.
+  const [big, setBig] = useState(false);
   // Voice check: what this device actually reports, so a silent desk can be diagnosed from a screenshot.
   const [checkOpen, setCheckOpen] = useState(false);
   // Off the record: the desk still knows you, but keeps nothing from what's said while this is on.
@@ -206,6 +210,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
   // (the browser's recognition reports its end after it's been aborted) can't touch the next one.
   const listenSession = useRef(0);
   const transcriptRef = useRef(null);
+  const atEnd = useRef(true); // following the newest line, until you scroll up to read
   const inputRef = useRef(null);
 
   // What's set up on the server: Claude, the voices, the listening service. Read once at sign-in,
@@ -332,8 +337,9 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
 
   useEffect(() => {
     const el = transcriptRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [turns, interim, view]);
+    if (!el) atEnd.current = true;
+    else if (atEnd.current) el.scrollTop = el.scrollHeight;
+  }, [turns, interim, view, big]);
 
   function interrupt() {
     const wasSpeaking = speaker.current?.busy() ?? false;
@@ -356,6 +362,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
     if (listener.current && !(handsFreeRef.current && cloudListeningRef.current)) stopListening();
     // The history the lead sees is the whole of each reply, including any part you cut off.
     const history = turnsRef.current.slice(-40).map((t) => ({ role: t.role === "trader" ? "user" : "assistant", by: t.by, text: `${t.text}${t.unheard}` }));
+    atEnd.current = true; // you said something: back to the newest line
     const replyId = nextId++;
     const asked = handoff ? [] : [{ id: nextId++, role: "trader", text: clean, unheard: "" }];
     setTurns((t) => [...t, ...asked, { id: replyId, role: "lead", by: forLead, text: "", unheard: "", acts: [] }]);
@@ -750,12 +757,13 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
     const onKey = (e) => {
       if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) {
         e.preventDefault();
-        setView("bar");
+        if (big) setBig(false);
+        else setView("bar");
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, [view, big]);
 
   function pickLead(id) {
     if (id === leadRef.current) return;
@@ -800,7 +808,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
   const modeNote = handsFree ? "The mic stays open between replies. Best in private." : "The mic closes when you stop talking. Good in public.";
 
   const layer = (
-    <div className={`talk-layer${themeClass(theme)}`} data-view={view}>
+    <div className={`talk-layer${themeClass(theme)}`} data-view={view} data-big={big || undefined}>
       {view === "bar" ? (
         <div className="talk-bar" data-state={status} role="region" aria-label="Talk to the desk">
           <button type="button" className="talk-bar-main" onClick={() => setView("panel")} aria-label="Open the conversation">
@@ -847,7 +855,8 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
           <div className="talk-head">
             <Mic size={16} className="talk-head-icon" />
             <span className="disp talk-title">TALK TO THE DESK</span>
-            <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setView("bar")} aria-label="Minimize the conversation" title="Minimize (Esc)"><ChevronDown size={16} /></button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }} onClick={() => setBig(!big)} aria-pressed={big} aria-label="Expand the conversation" title={big ? "Shrink (Esc)" : "Expand"}>{big ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setView("bar")} aria-label="Minimize the conversation" title="Minimize"><ChevronDown size={16} /></button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={end} aria-label="End conversation"><X size={15} /></button>
           </div>
 
@@ -873,7 +882,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
                 ))}
               </div>
 
-              <div className="talk-transcript" ref={transcriptRef} aria-live="polite">
+              <div className="talk-transcript" ref={transcriptRef} onScroll={(e) => { const t = e.currentTarget; atEnd.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40; }} aria-live="polite">
                 {!turns.length && !interim && (
                   <div className="talk-hint">
                     {lead === DEFAULT_LEAD

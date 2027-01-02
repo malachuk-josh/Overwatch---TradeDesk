@@ -2480,23 +2480,16 @@ const SECTOR_ETFS = [
   { symbol: "XLRE", sector: "Real Estate" },
   { symbol: "XLB", sector: "Materials" },
 ];
-const SECTOR_ETF_META = new Map(SECTOR_ETFS.map((s) => [s.symbol, s.sector]));
-
 const SNAP_FUTURES_SET = new Set(["ES", "NQ", "YM", "RTY"]);
 const SNAP_ETF_SET = new Set(["SPY", "QQQ", "DIA", "IWM", "SMH", "HYG", "TLT", "USO", ...SECTOR_ETFS.map((s) => s.symbol)]);
 const SNAP_INDEX_SET = new Set(["SPX", "NDX", "DJI", "RUT"]);
 const SNAP_SECTOR_SET = new Set(SECTOR_ETFS.map((s) => s.symbol));
-// Symbol sets for the watchlist toggle subcategories, derived straight from DEFAULT_WATCHLIST's `cat`
+// Filters for the watchlist toggle subcategories, derived straight from DEFAULT_WATCHLIST's `cat`
 // field so the snapshot filter stays in lockstep with the Settings baskets.
-const watchlistCatSet = (cat) => new Set(DEFAULT_WATCHLIST.filter((w) => w.cat === cat).map((w) => w.symbol));
-const SNAP_AI_SET = watchlistCatSet("AI Infra");
-const SNAP_HEALTH_SET = watchlistCatSet("Healthcare");
-const SNAP_FINTECH_SET = watchlistCatSet("Fintech Payments");
-const SNAP_SEMI_SET = watchlistCatSet("Semiconductors");
-const SNAP_ROBOTICS_SET = watchlistCatSet("Robotics Automation");
-const SNAP_ENERGY_SET = watchlistCatSet("Energy Power");
-const SNAP_DEFENSE_SET = watchlistCatSet("Defense Tech");
-const SNAP_CYBER_SET = watchlistCatSet("Cybersecurity");
+const inBasket = (cat) => {
+  const symbols = new Set(DEFAULT_WATCHLIST.filter((w) => w.cat === cat).map((w) => w.symbol));
+  return (t) => symbols.has(t.symbol);
+};
 const SNAP_FILTER_OPTIONS = [
   { key: "all", label: "All markets", short: "Markets" },
   { key: "live", label: "Live now", short: "Live" },
@@ -2521,14 +2514,14 @@ const SNAP_FILTER_TEST = {
   etfs: (t) => SNAP_ETF_SET.has(t.symbol),
   sectors: (t) => SNAP_SECTOR_SET.has(t.symbol),
   mag7: (t) => THESIS_STOCK_SET.has(t.symbol),
-  ai: (t) => SNAP_AI_SET.has(t.symbol),
-  healthcare: (t) => SNAP_HEALTH_SET.has(t.symbol),
-  fintech: (t) => SNAP_FINTECH_SET.has(t.symbol),
-  semis: (t) => SNAP_SEMI_SET.has(t.symbol),
-  robotics: (t) => SNAP_ROBOTICS_SET.has(t.symbol),
-  energy: (t) => SNAP_ENERGY_SET.has(t.symbol),
-  defense: (t) => SNAP_DEFENSE_SET.has(t.symbol),
-  cyber: (t) => SNAP_CYBER_SET.has(t.symbol),
+  ai: inBasket("AI Infra"),
+  healthcare: inBasket("Healthcare"),
+  fintech: inBasket("Fintech Payments"),
+  semis: inBasket("Semiconductors"),
+  robotics: inBasket("Robotics Automation"),
+  energy: inBasket("Energy Power"),
+  defense: inBasket("Defense Tech"),
+  cyber: inBasket("Cybersecurity"),
 };
 // Groups whose members are hidden from the default board (off:true), so focusing them pulls from the
 // full fetched universe rather than the visible board.
