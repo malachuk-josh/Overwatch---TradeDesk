@@ -5048,7 +5048,7 @@ const ThesisTab = ({ right = false, theme, instrument, setInstrument, secondary,
         <div className="card tb-bar">
           <div className="tb-bar-sum" aria-label="Current setup">
             <b>{activeInstrument.symbol}</b>
-            <span><LeadMark id={persona} size={16} /> {lead.name}</span>
+            <span><LeadMark id={persona} size={20} /> {lead.name}</span>
             <span>{leanName}</span>
             <span>{mixName}</span>
             {hasSecondary && <span>vs {thesisInstrumentConfig(secondary).symbol}</span>}
