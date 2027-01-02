@@ -187,9 +187,9 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   Option orders last one day, so `protect` rests a new stop each morning. Starting over keeps its open trade.
 - The account balance at the top right of the Bots tab is our own record, not Alpaca's: `ACCOUNT_START` plus the same trades the P&L
   calendar counts (closed ones, and open ones at live prices; retired bots left out) (`balanceNow`, `op: "account"`, asked every 10 seconds in market hours). Each check writes it
-  down (`recordBalance`); that draws the line, and a session's change runs from the last one's closing balance. Alpaca's history endpoint
+  down (`recordBalance`); that draws the line, which runs from $1,000,000 at the start of the test, and a session's change runs from the last one's closing balance. Alpaca's history endpoint
   counts this account's deposit twice, so don't use it.
-- The dotted line under it is holding SPY since the test began (`spyLine`), red when down, green when up. It starts and ends on the prices the Performance card's SPY figure is measured from; keep the two in step.
+- The dotted line under it is holding SPY since the test began (`spyLine`), red when down, green when up. It starts and ends on the prices the Performance card's SPY figure is measured from; keep the two in step. Both lines take their points at the same times (`lineBars`).
 - Quotes stop at the close, so an open trade is then valued at Alpaca's own price for the position (`heldPrices`). The screen never
   shows a missing price as $0 on a trade.
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
