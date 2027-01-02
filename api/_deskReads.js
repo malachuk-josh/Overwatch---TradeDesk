@@ -1,6 +1,7 @@
 // What the desk leads can look up while you talk to them: the forward test, the live feeds, the
 // Library, the Algo Lab's signals and your settings. Import-only. Everything here is read-only, and it
 // reads the same records the app's own screens do. The turn's snapshot stays small; these fill it in.
+import { CARD_HELP } from "../src/cardHelp.js";
 import { redisCmd } from "./_userStore.js";
 import { BOTS, RULES, closeDay, isOpen, profitDays, readNotebook, standings } from "./_paperLogic.js";
 import { readAlerts, standing } from "./_botAlerts.js";
@@ -22,12 +23,14 @@ const PAPER = {
 const MARKET = {
   board: "every price on the board, the most-traded stocks and Fear & Greed",
   sectors: "the latest session's sector moves and the weekly rotation against SPY",
-  internals: "breadth, put/call, VIX, term structure, realized volatility",
+  internals: "breadth, put/call, VIX, VIX EQ (the desk's equilibrium estimate), term structure, realized volatility, and how each is worked out",
+  cards: "what each card shows and how to read it, in the words behind its info icon",
   positioning: "flows and positioning",
   levels: "pivots, supports and resistances; the indexes and their ETFs, or one symbol",
   calendar: "economic events for today and the days around it",
   news: "the full wire with catalysts; filter with a search word",
 };
+const CARD_NAMES = { wire: "Wire sentiment", vix: "Volatility regime", fearGreed: "Fear & Greed Index", breadth: "Market breadth", rotation: "Sector rotation", internals: "Internals regime", positioning: "Positioning & flows", scoreboard: "Desk-lead scoreboard", grading: "Thesis Library" };
 const LIBRARY = {
   theses: "every saved thesis with its call and grade; filter by lead",
   thesis: "one saved thesis in full, by id",
@@ -169,6 +172,7 @@ export async function marketSection({ section: what, symbol, search }, desk, clo
     if (!levels) throw new Error(`No levels for ${String(symbol).slice(0, 12)}.`);
     return { ...levels, asOf: undefined, marketClock: clock.text };
   }
+  if (what === "cards") return Object.entries(CARD_NAMES).map(([id, card]) => ({ card, text: CARD_HELP[id] }));
   const { market, news, points } = await desk.deskSnapshot();
   const saved = (t) => (t?.source === "scanner-cache" ? t.delaySec : 0);
   const from = (s, age, sample = market.quoteFeed === "sample") => (sample ? "sample data, not a real price" : priceFrom(s, clock, age) || undefined);
@@ -180,7 +184,7 @@ export async function marketSection({ section: what, symbol, search }, desk, clo
       const r = await desk.fetchSectorRotation().catch(() => null);
       return { quality, latestSession: market.sectors, latestSessionFrom: from("SPY", market.sectorFeed === "stale" ? Math.max(0, ...(market.tickers || []).map(saved)) : 0, market.sectorFeed === "sample"), weeklyRotation: r ? { read: r.read, asOf: r.asOf, sectors: r.sectors.map((s) => ({ symbol: s.symbol, name: s.name, quadrant: s.quadrant, headingFor: s.heading })) } : "unavailable right now" };
     }
-    case "internals": return { quality, internals: points.internals, vix: points.vix };
+    case "internals": return { quality, internals: points.internals, vix: points.vix, howWorkedOut: desk.internalsMath(points.internals?.volDetail) };
     case "positioning": return { quality, positioning: points.positioning };
     case "levels": return { quality, ...Object.fromEntries(["spx", "ndx", "dji", "spy", "qqq", "dia", "es", "nq", "ym"].map((k) => [k.toUpperCase(), points[k]])) };
     case "calendar": return { quality, events: eventsByDay(points.calendarGroups), nextStructural: points.nextStructural };

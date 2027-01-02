@@ -66,7 +66,8 @@ while you're at the bottom (`atEnd`), so a reply never pulls you away from somet
 
 The leads can also read the app: `api/_deskReads.js` gives them the forward test, the live feeds, the
 Library, letters, algorithm signals and saved settings, from the same records the screens use. It is read-only and
-runs on the server. When a screen gains data worth asking about, add it there. The snapshot stays small.
+runs on the server. When a screen gains data worth asking about, add it there.
+What a card means lives in `src/cardHelp.js`, read by its info icon and by the leads; how the desk's own figures are worked out is `internalsMath` in `api/desk.js`, so change it with the formula. The snapshot stays small.
 
 Every turn carries the market clock (`api/_marketClock.js`): the New York date, whether stocks and futures are open, the last session and
 the next one, from the server's clock and `src/marketHours.js`. Feeds stamp a price with when it was fetched, so outside trading hours

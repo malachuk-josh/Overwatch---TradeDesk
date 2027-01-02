@@ -61,6 +61,7 @@ import PanelLeftClose from "lucide-react/dist/esm/icons/panel-left-close.mjs";
 import PanelLeftOpen from "lucide-react/dist/esm/icons/panel-left-open.mjs";
 import Upload from "lucide-react/dist/esm/icons/upload.mjs";
 import { PERSONAS } from "./personas.js";
+import { CARD_HELP } from "./cardHelp.js";
 // The voice desk is always on (a tap must start the mic synchronously), so it loads with the app —
 // as its own chunk, see vite.config.js.
 import { MemoryTab } from "./memory.jsx";
@@ -1508,7 +1509,7 @@ const VixGauge = ({ value, structure, vixData }) => {
         </text>
         {eqVal != null && (
           <text x="110" y="126" textAnchor="middle" fontSize="7.5" fill="#64748B" fontFamily="JetBrains Mono, monospace" letterSpacing=".06em">
-            SPOT ━━  EQ {fmtNum(eqVal, 1)} ╌╌
+            VIX ━━  EQ {fmtNum(eqVal, 1)} ╌╌
           </text>
         )}
       </svg>
@@ -2944,7 +2945,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <FeedBadge quality={news?._meta?.quality || (news ? "live" : "stale")} detail={(news?._meta?.errors || []).join(" · ") || (news ? "Headline wire" : "News feed has not loaded")} />
-              <InfoTip text="The net tone of the headlines the desk pulled this session. Each headline is classified bullish / neutral / bearish for US equity risk by the news synthesis, and the donut shows the mix; the net read is the bullish-minus-bearish count. It's a quick gauge of whether the news flow is leaning risk-on or risk-off: a strongly one-sided wire tends to precede or confirm a directional tape, while a balanced/mixed wire argues for range-trading until a fresh catalyst breaks it." />
+              <InfoTip text={CARD_HELP.wire} />
             </span>
           }
         >
@@ -2962,7 +2963,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <FeedBadge quality={points ? (sourceQuality(points, "term structure") || sourceQuality(points, "core indexes") || "live") : "stale"} detail={points ? "VIX term structure and realized vol" : "Points feed has not loaded"} />
-              <InfoTip text="The VIX is the options market's expected 30-day volatility for the S&P 500 — the 'fear gauge,' priced off SPX option premiums. The solid needle bins it into zones: Calm (<16), Normal (16–21), Elevated (21–27), Stress (27+). Low VIX = complacent, trend-friendly tape where dips get bought; high or rising VIX = stress, wider ranges and faster reversals, so levels deserve less patience. VIX EQ (the dashed needle) is the desk's fair-value estimate for the VIX, built from 20-day realized volatility plus a term-structure and regime adjustment — it answers 'where should the VIX be trading given how the market is actually moving?' The gap between them is the volatility risk premium: VIX above EQ (rich) means options are over-pricing near-term risk, a tailwind for premium sellers and a contrarian tell that fear may be overdone; VIX below EQ (cheap) means the market is under-pricing risk, so hedges are on sale and complacency is a warning. Term structure matters too — backwardation (the front month priced above later months, ratio > 1.05) flags acute near-term fear, while contango (ratio < 0.95) is the calm default." />
+              <InfoTip text={CARD_HELP.vix} />
             </span>
           }
         >
@@ -2978,7 +2979,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
                 quality={data?.fearGreed?.feedQuality === "stale" ? "stale" : /sample/i.test(String(data?.fearGreed?.source || "")) || data?.fearGreed?.feedQuality === "sample" ? "sample" : (sourceQuality(data, "sentiment") || "live")}
                 detail={data?.fearGreed?.cachedAt ? `Last good CNN read ${data.fearGreed.cachedAt}` : (data?.fearGreed?.source || "CNN Fear & Greed")}
               />
-              <InfoTip text="CNN's Fear & Greed Index — one 0–100 score blended from seven inputs: market momentum (S&P vs its 125-day average), stock-price strength (52-week highs vs lows), breadth (advancing vs declining volume), the put/call ratio, market volatility (VIX), safe-haven demand (stocks vs bonds returns), and junk-bond demand (credit spreads). 0 = extreme fear, 100 = extreme greed. It's best read as a contrarian gauge: extreme fear often marks capitulation lows (a bounce setup), extreme greed marks crowded, complacent tops (fade-prone), and the middle is neutral." />
+              <InfoTip text={CARD_HELP.fearGreed} />
             </span>
           }
         >
@@ -2992,7 +2993,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         tools={
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <FeedBadge quality={points ? (sourceQuality(points, "sector breadth") || (/sample/i.test(String(data?.sectorSource || "")) ? "sample" : "live")) : (/sample/i.test(String(data?.sectorSource || "")) ? "sample" : "stale")} detail={data?.sectorSource || "Sector breadth"} />
-            <InfoTip text="How broadly the tape is participating, measured across the 11 S&P sector ETFs. The headline count is how many sectors are green right now (plus their average move); the meter is the % of sectors positive. A rally with most sectors green is broad and healthier — a move carried by only one or two sectors is narrow and more fade-prone. The bars below break out each sector's change so you can see who's leading and who's dragging." />
+            <InfoTip text={CARD_HELP.breadth} />
           </span>
         }
       >
@@ -3005,7 +3006,7 @@ const PulseTab = ({ market, points, pointsState, news, vixHint, hiddenSymbols, w
         tools={
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <FeedBadge quality={rotationQuality || "stale"} detail={rotationQuality ? "Yahoo weekly relative strength vs SPY" : "Rotation feed has not loaded"} />
-            <InfoTip text="A Relative Rotation Graph (RRG): each sector plotted vs the S&P two ways — horizontal is relative strength (out- vs under-performing SPY), vertical is momentum (is that relative strength rising or falling). The center is SPY itself. Sectors typically rotate clockwise through four quadrants: Improving (turning up) → Leading (strong & accelerating) → Weakening (strong but slowing) → Lagging (weak & falling). Each trail is the recent weekly path, so you can see which sectors money is rotating into vs out of." />
+            <InfoTip text={CARD_HELP.rotation} />
           </span>
         }
       >
@@ -3926,7 +3927,7 @@ const VolStructureMap = ({ detail = {} }) => {
           <div className="vol-premium-head">
             {/* Headline = VIX vs the desk's own equilibrium estimate (labelled as such — CHK-01);
                 the classic implied-minus-realized spread rides alongside so both reads are explicit. */}
-            <span className="vol-premium-label" title="VIX minus the desk equilibrium estimate (EQ = realized vol + term-structure adjustment). Not the classic IV−RV spread — that's shown at right.">VIX vs equilibrium</span>
+            <span className="vol-premium-label" title="VIX minus the desk's own estimate (EQ). The classic IV−RV spread is at right.">VIX vs equilibrium</span>
             <span className="vol-premium-val" style={{ color: premColor }}>
               {fmtSigned(premium, 1)} {premiumLabel}
             </span>
@@ -4120,7 +4121,7 @@ const DataPointSection = ({ points, onRefresh }) => {
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Freshness at={at} quality={panelQuality(data, INTERNALS_FEEDS)} />
-              <InfoTip text="Condenses trend + volatility into one regime read. The Trend/Breadth/Vol scores (-100 to +100) are the desk's own internal math, not a market data point. Breadth participation is how many of the 11 sectors are green — if it's low while the index rallies, that's a divergence: the move lacks real participation. Trend state reads index direction, breadth and VIX pressure together, not price alone. Vol structure watches VIX level plus term structure (contango = calm, backwardation = stress) to size how much patience a level deserves. Leadership/Pressure show the 3 strongest/weakest sectors — where the move is actually coming from. The Desk translation line at the bottom is the plain-English verdict on price vs. participation." />
+              <InfoTip text={CARD_HELP.internals} />
             </span>
           }
         >
@@ -4133,7 +4134,7 @@ const DataPointSection = ({ points, onRefresh }) => {
           tools={
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Freshness at={at} quality={sourceQuality(data, "positioning") || "live"} />
-            <InfoTip text="A proxy read on risk appetite, not real order flow. The posture chip is a weighted score across SPY/QQQ/IWM/HYG (risk-on) vs TLT/GLD/UUP (defensive). Each row below is an ETF's % move plus relative volume, with a plain-English read — watch HYG (credit) vs SPY/QQQ: if credit isn't confirming a stock rally, the move is often fade-prone. The 3 signal tiles come from CNN Fear & Greed's individual components (put/call, junk bond demand, safe-haven demand, momentum, breadth), not the headline number, so they can disagree with it. The notes below are two spreads (growth vs Dow, credit vs duration) plus a sector-breadth count." />
+            <InfoTip text={CARD_HELP.positioning} />
             </span>
           }
         >
@@ -5688,7 +5689,7 @@ const DeskLeadScoreboard = ({ archiveHistory, notify = null }) => {
         icon={Trophy}
         title="Desk-lead scoreboard"
         sub="Graded calls, hit rate, average aligned move and logged-trade P/L — per desk lead"
-        tools={<InfoTip text="Every thesis is graded against the official 4:00pm ET close (HIT/MISS/FLAT — see the Thesis Archive's grading rules). Edge is the graded day's % move signed by the call's direction (bullish +, bearish −), averaged over that lead's directional calls; flats and neutral calls don't count toward hit rate or edge. Trade P/L sums the trades you logged on that lead's theses." />}
+        tools={<InfoTip text={CARD_HELP.scoreboard} />}
       >
         <div style={{ overflowX: "auto" }}>
           <table className="sb-table">
@@ -5851,7 +5852,7 @@ const ArchiveTab = ({ right = false,
             ? (archiveHistory.length ? `${archiveHistory.length} saved entr${archiveHistory.length === 1 ? "y" : "ies"} — thesis archive · synced across devices` : "No archived entries yet")
             : "Sample entries showing what the Thesis Lab produces — they won't carry into your account; your own calls land here once you sign in"}
           tools={
-            <InfoTip text="Every thesis is graded against the S&P/instrument's official 4:00pm ET close, not the next open. A call made during the session is judged on that same day's close; one made after 4:00pm ET is judged on the next trading day's close. HIT = price closed the called direction (up for bullish, down for bearish) by more than 0.2%. MISS = it closed the opposite way (or, for a neutral call, moved more than ±0.35%). FLAT = a directional call that closed within ±0.2% — a push that counts for neither. Hit rate = HITs ÷ (HITs + MISSes), so flats are excluded." />
+            <InfoTip text={CARD_HELP.grading} />
           }
         >
         {!archiveHistory.length && (

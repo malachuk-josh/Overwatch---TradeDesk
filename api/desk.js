@@ -2859,13 +2859,27 @@ const fetchRealizedVol = async (lookback = 20) => {
 };
 
 // VIX Equilibrium = Realized Vol + structure adjustment + regime anchor.
+const VIX_EQ_ADD = { contango: 2, flat: 4, backwardation: 6 };
+const VIX_EQ_BASE = 1.4;
 const computeVixEq = (realizedVol, structure) => {
   if (!Number.isFinite(realizedVol)) return null;
-  const structAdj = structure === "contango" ? 2.0 : structure === "flat" ? 4.0 : 6.0;
-  return round(realizedVol + structAdj + 1.4, 1);
+  return round(realizedVol + (VIX_EQ_ADD[structure] ?? VIX_EQ_ADD.backwardation) + VIX_EQ_BASE, 1);
 };
 
-const buildInternals = ({ spx, ndx, dji, vix, sectors = [], fearGreed, termStructure, realizedVol }) => {
+/** How the desk's own figures are worked out, for the leads to explain. Keep it in step with buildInternals. */
+export const internalsMath = (vol = {}) => ({
+  vixEq: `The desk's own estimate of where the VIX should trade, not a market price or an industry standard. It is the S&P 500's 20-day realized volatility (annualised), plus ${VIX_EQ_ADD.contango} points in contango, ${VIX_EQ_ADD.flat} when flat or ${VIX_EQ_ADD.backwardation} in backwardation, plus a fixed ${VIX_EQ_BASE}. Those add-ons are set by hand, not fitted to data.`,
+  vixEqNow: Number.isFinite(vol.vixEq) && Number.isFinite(vol.realizedVol) && vol.structure in VIX_EQ_ADD
+    ? `${vol.realizedVol} realized + ${VIX_EQ_ADD[vol.structure]} for ${vol.structure} + ${VIX_EQ_BASE} = ${vol.vixEq}${Number.isFinite(vol.premium) ? `. VIX minus EQ is ${vol.premium}, which reads ${vol.premiumLabel}` : ""}` : "not available",
+  richOrCheap: "VIX minus EQ: rich at 2 points or more above, cheap at 2 or more below, fair in between.",
+  ivRvSpread: "VIX minus the 20-day realized volatility: the classic volatility risk premium, a different number from VIX minus EQ.",
+  structure: "VIX divided by VIX3M, the three-month version: contango below 0.95, backwardation above 1.05, flat in between. If VIX3M is missing it goes by the VIX level alone.",
+  breadthScore: "(percent of sectors up minus 50) times 1.65, plus the average sector move in percent times 24. Runs from -100 to 100.",
+  trendScore: "Average percent move of the S&P, Nasdaq 100 and Dow times 38, plus 0.45 of the breadth score, then 10 added if the VIX is 16 or lower, 16 taken off from 25, 25 taken off from 30. Uptrend at 22 or more, downtrend at -22 or less.",
+  volScore: "40% VIX level ((VIX minus 18) times 7), 35% VIX minus EQ (times 12), 25% term structure (backwardation 40, flat 8, contango -25). Higher means more stress.",
+});
+
+export const buildInternals = ({ spx, ndx, dji, vix, sectors = [], fearGreed, termStructure, realizedVol }) => {
   const sectorRows = sectors
     .filter((item) => item && Number.isFinite(Number(item.changePct)))
     .map((item) => ({ name: item.name, changePct: round(item.changePct) }))
