@@ -260,7 +260,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
 
       <section className="card bots-pad">
         <h3>Today's decisions / Open trades</h3>
-        <p className="bots-foot">{calls.length ? "Leads decide alone. Jack makes the swing trade calls." : "No decisions yet today. Leads decide 10 AM to noon ET."}</p>
+        <p className="bots-foot">{calls.length ? "Leads decide alone. Jack makes the swing trade calls." : "No decisions yet today. Leads decide 10 AM to noon ET."} Swing trades open between 10 AM and 2 PM ET.</p>
         {/* A bot's call sits under its newest trade here, or on its own row when it has none. */}
         {current.map((t, i) => tradeRow(t, current.findIndex((x) => x.bot === t.bot) === i && callOf(t.bot)))}
         {calls.filter(([id]) => !current.some((t) => t.bot === id)).map(([id, d]) => (
