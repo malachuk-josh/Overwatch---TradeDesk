@@ -255,7 +255,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         ))}
       </section>
 
-      <PnlCalendar days={data.profitDays || {}} rows={rows} today={etDay} theme={theme} row={dayRow} load={async (day) => (await callPaper("day", getToken, { day })).trades} />
+      <PnlCalendar start={{ desk: rules.account, bot: rules.bankroll }} days={data.profitDays || {}} rows={rows} today={etDay} theme={theme} row={dayRow} load={async (day) => (await callPaper("day", getToken, { day })).trades} />
 
       {earlier.length > 0 && (
         <section className="card bots-pad">

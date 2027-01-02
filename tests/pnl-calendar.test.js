@@ -52,6 +52,18 @@ describe("the profit calendar", () => {
     expect(monthGrid({}, "2027-08").weeks[0].days[0].day).toBe("2027-08-02"); // starts on a Sunday
   });
 
+  it("gives each day, week and month its percentage of the balance it opened with", () => {
+    const days = { "2026-12-31": { jack: one(10673), coin: one(0) }, "2027-01-04": { jack: one(-5000), mike: one(-2000) }, "2027-01-05": { mike: one(3000) } };
+    const { weeks, total } = monthGrid(days, "2027-01", "", 1_000_000);
+    expect(weeks[0].days[3].pct).toBe(1.07); // as on the Forward test card
+    expect(weeks[0].pct).toBe(1.07);
+    expect(weeks[1].days.slice(0, 2).map((d) => d.pct)).toEqual([-0.69, 0.3]); // −7,000 of 1,010,673, then 3,000 of 1,003,673
+    expect([weeks[1].pct, total.pct]).toEqual([-0.4, -0.4]);
+    // One bot is measured against its own money.
+    expect(monthGrid(days, "2027-01", "mike", 100_000).weeks[1].days.slice(0, 2).map((d) => d.pct)).toEqual([-2, 3.06]);
+    expect(monthGrid(days, "2027-01").total.pct).toBeUndefined();
+  });
+
   it("steps across years", () => {
     expect([stepMonth("2026-12", 1), stepMonth("2027-01", -1)]).toEqual(["2027-01", "2026-12"]);
   });
