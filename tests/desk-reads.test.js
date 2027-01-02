@@ -34,7 +34,7 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
 }));
 
 const { emptyState, BOTS } = await import("../api/_paperLogic.js");
-const { READ_TOOLS, runRead, scoreboard } = await import("../api/_deskReads.js");
+const { READ_TOOLS, paperSection, runRead, scoreboard } = await import("../api/_deskReads.js");
 const { default: paper } = await import("../api/paper.js");
 const voice = await import("../api/voice.js");
 
@@ -82,6 +82,14 @@ describe("the leads read the paper desk", () => {
     expect(data.closedToday).toEqual([expect.objectContaining({ bot: "Cousin Mike", profit: -1000, ended: "hit the plan's stop" })]);
     expect(data.profitByDay).toEqual({ [day]: { "Cousin Mike": -1000, Jack: 1000 } });
     expect(data.decisionsToday.map((d) => d.bot)).toEqual(["Jack", "Professor Lou", "Desk Swing Trader"]);
+  });
+
+  it("gives ten days of everyone's decisions, the older ones without reasons", async () => {
+    const state = { trades: [], days: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`2026-12-${i + 10}`, { jack: { action: "long", reason: "Why.", refused: "no fair price" } }])) };
+    const days = await paperSection({ section: "decisions" }, { state, prices: {} });
+    expect(Object.keys(days).sort()).toEqual(Object.keys(state.days).slice(2));
+    expect(days["2026-12-12"]).toEqual(["Jack: long, not taken (no fair price)"]);
+    expect(days["2026-12-21"][0]).toMatchObject({ decision: "long", reason: "Why." });
   });
 
   it("reads trades, stances, notebooks, the log and alerts, one bot at a time if asked", async () => {

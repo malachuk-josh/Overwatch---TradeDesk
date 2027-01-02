@@ -13,3 +13,9 @@ export function mergeBotAlerts(local, remote, dismissed = new Set()) {
   const added = wanted.filter((a) => !have.has(a.id)).map((a) => ({ ...a, account: true, triggered: false }));
   return added.length || kept.length !== local.length ? [...kept, ...added] : local;
 }
+
+/** Symbols with an alert still waiting. Anything that isn't a plain ticker is left out, because the server refuses it. */
+export const alertSymbols = (alerts) => [...new Set(alerts.filter((a) => !a.triggered && /^[A-Z][A-Z0-9.-]{0,11}$/.test(a.symbol)).map((a) => a.symbol))];
+
+/** Which way price has to cross a level. "" until there's a price: a guess would fire straight away. */
+export const alertSide = (level, price) => (price > 0 ? (level >= price ? "above" : "below") : "");

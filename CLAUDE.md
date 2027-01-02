@@ -127,6 +127,11 @@ which also picks up a new release. Give any new drag surface the `no-pull` class
 Syncing never shows a pop-up, on any device, whether it works or fails; keep it that way. The Refresh button,
 the cards' feed badges and the retry box on an empty page say what happened.
 
+Prices refresh every couple of minutes on every page, because alerts are checked against them; the other feeds refresh only while
+Pulse or Today is on screen, on either side of split view. Every armed alert's symbol is priced (`alertSymbols` in `src/botAlerts.js`)
+but kept off the board, and an alert armed before its first price has no direction until one arrives (`alertSide`).
+Calls are graded at the day's real closing bell (`closeMinute` in `src/marketHours.js`).
+
 ### Instruments
 
 The Lab builds on any stock, ETF or index future (`canBuildOn` in `App.jsx`); only the board's

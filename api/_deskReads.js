@@ -11,7 +11,7 @@ import { PERSONAS } from "./_personas.js";
 const PAPER = {
   overview: "standings, open trades with their live profit, today's decisions, profit by day, and whether the desk is running",
   trades: "every trade with entry, exit, times, stop, target, result and the reason given; filter by bot, day or status",
-  decisions: "what each bot decided and why, passes and refusals included, for the last ten trading days; the swing trade includes all five leads' views",
+  decisions: "what each bot decided and why, passes and refusals included, for the last ten trading days; the swing trade includes all five leads' views. Without a bot or day, only the latest three days come with reasons",
   notebooks: "the leads' own strategy notebooks",
   activity: "the activity log: problems, refusals and notes from each check",
   alerts: "price alerts the bots set",
@@ -136,8 +136,11 @@ export async function paperSection({ section: what, bot, day, status }, { state,
       };
     }
     case "decisions": {
-      const days = day ? [day] : Object.keys(state.days).sort().reverse().slice(0, bot ? 10 : 3);
-      return Object.fromEntries(days.map((d) => [d, decisions(d)]));
+      const days = day ? [day] : Object.keys(state.days).sort().reverse().slice(0, 10);
+      // Ten days of everyone's reasons is too long for one answer, so the older days are just the calls.
+      const brief = (d) => decisions(d).map((x) => `${x.bot}: ${x.decision}${x.notTaken ? `, not taken (${x.notTaken})` : ""}`);
+      const older = bot ? [] : days.slice(3);
+      return Object.fromEntries([...older, ...days.filter((d) => !older.includes(d))].map((d) => [d, older.includes(d) ? brief(d) : decisions(d)]));
     }
     case "notebooks": return Object.fromEntries(Object.keys(BOTS).filter(mine).map((id) => [BOTS[id].name, readNotebook(state, id)]).filter(([, n]) => n.length));
     case "activity": return state.notes.filter((n) => mine(n.bot)).slice(-40).reverse().map((n) => ({ at: time(n.at), bot: BOTS[n.bot].name, note: n.text }));

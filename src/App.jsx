@@ -76,13 +76,13 @@ import ErrorBoundary from "./ErrorBoundary.jsx";
 import { sanitizeArchive } from "./dataShape.js";
 import { AlertBy, BotsTab, callPaper } from "./bots.jsx";
 import { rememberDeleted, withoutDeleted } from "./deletedLetters.js";
-import { mergeBotAlerts } from "./botAlerts.js";
+import { alertSide, alertSymbols, mergeBotAlerts } from "./botAlerts.js";
 import { unseenKeys, withSeen } from "./unseen.js";
 import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
-import { futuresOpen, marketSession } from "./marketHours.js";
+import { closeMinute, futuresOpen, marketSession } from "./marketHours.js";
 import { PHONE_MAX, SPLIT_MIN, TAB_IDS, defaultSplit, opensRight, placeOf, saveSplit, savedSplit, shownTab, startLayout, subKey, tabsFor, viewOn } from "./layout.js";
 import { pointedRight, scrollPage, sectionsOn } from "./pageScroll.js";
 
@@ -620,7 +620,6 @@ const etMinutesOfDay = (d = new Date()) => {
   const m = Number(parts.find((p) => p.type === "minute")?.value);
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 };
-const ET_CLOSE_MIN = 16 * 60; // 4:00pm ET regular-session close
 
 // Next calendar-day ET key (a lower bound only — the actual next trading session is resolved by
 // matching against real daily bars, so weekends/holidays fall out naturally).
@@ -6397,14 +6396,14 @@ const AlertsDrawer = ({ open, onClose, alerts, onRemove, onArm, tickers }) => {
   const hits = alerts.filter((a) => a.triggered);
   const liveFor = (symbol) => {
     const t = (tickers || []).find((x) => x.symbol === symbol);
-    return Number.isFinite(Number(t?.price)) ? Number(t.price) : null;
+    return Number(t?.price) > 0 ? Number(t.price) : null;
   };
   const row = (a) => (
     <div key={a.id} className="hist-row alert-row" style={{ alignItems: "center", opacity: a.triggered ? 0.9 : 1 }}>
       <AlertBy by={a.by} />
       <span className="chip" style={{ flex: "none", fontSize: 10 }}>{a.symbol}</span>
       <span className="mono" style={{ flex: "none", fontSize: 11.5, color: a.triggered ? C.brass : "var(--text)" }}>
-        {a.dir === "above" ? "≥" : "≤"} {fmtNum(a.level, 2)}
+        {a.dir === "above" ? "≥" : a.dir ? "≤" : "at"} {fmtNum(a.level, 2)}
       </span>
       <span className="alert-label">{a.label !== "manual" && a.label}</span>
       {a.triggered
@@ -7459,6 +7458,9 @@ export default function Overwatch() {
       return false;
     }
   };
+  const [alerts, setAlerts] = usePersistentState("overwatch:alerts", []);
+  const alertsRef = useRef(alerts);
+  alertsRef.current = alerts;
   const refreshMarket = () => {
     // Price the visible board plus the instruments currently selected in the Lab. Hidden supplemental
     // baskets load on demand when selected instead of consuming hundreds of quote/history calls.
@@ -7469,6 +7471,8 @@ export default function Overwatch() {
         bySymbol.set(symbol, { symbol: cfg.symbol, name: cfg.name });
       }
     });
+    // An armed alert needs a price too, on the board or not.
+    alertSymbols(alertsRef.current).forEach((symbol) => { if (!bySymbol.has(symbol) && bySymbol.size < 64) bySymbol.set(symbol, { symbol, name: symbol }); });
     const priceList = [...bySymbol.values()];
     if (priceList.length > 64) {
       notify(`Market sync paused: ${priceList.length} instruments are selected, but the live endpoint supports 64. Hide ${priceList.length - 64} from Settings.`, "err");
@@ -7564,28 +7568,31 @@ export default function Overwatch() {
   // Keep the latest live state in a ref so the auto-refresh loop below can read it without listing
   // every field as an effect dependency (which used to tear down and rebuild the interval + listeners
   // on every sync and every watchlist edit, and could fire an extra fetch when the watchlist changed).
-  // A name picked for the Lab that the board isn't quoting yet gets priced now, not at the next
+  // A name picked for the Lab, or given an alert, that the board isn't quoting yet gets priced now, not at the next
   // two-minute refresh. Each selection is asked for once, so a symbol with no quote can't loop.
   const quoteAsked = useRef("");
   useEffect(() => {
-    const key = `${instrument}|${secondary}`;
+    const wanted = [instrument, secondary, ...alertSymbols(alerts)].filter(Boolean);
+    const key = wanted.join("|");
     if (market.status !== "ready" || quoteAsked.current === key) return;
-    if ([instrument, secondary].every((s) => !s || market.data.tickers?.some((t) => t.symbol === s))) return;
+    if (wanted.every((s) => market.data.tickers?.some((t) => t.symbol === s))) return;
     quoteAsked.current = key;
     refreshMarket();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instrument, secondary, market.status]);
+  }, [instrument, secondary, market.status, alerts]);
 
   const refreshStateRef = useRef(null);
-  refreshStateRef.current = { market, news, points, syncAll };
+  refreshStateRef.current = { market, news, points, syncAll, refreshMarket };
+  // Prices, and the alerts checked against them, stay current on every page. The other feeds only with Pulse or Today on screen.
+  const pulseShowing = tab === "pulse" || tab === "today" || (splitOn && splitTab === "pulse");
 
   useEffect(() => {
-    if (!storageReady || (tab !== "pulse" && tab !== "today")) return;
+    if (!storageReady) return;
     const maybeRefresh = () => {
-      const { market: m, news: n, points: p, syncAll: run } = refreshStateRef.current;
+      const { market: m, news: n, points: p, syncAll: all, refreshMarket: prices } = refreshStateRef.current;
       if (document.visibilityState !== "visible") return;
       if ([m, n, p].some((s) => s.status === "loading")) return;
-      run();
+      (pulseShowing ? all : prices)();
     };
     const cur = refreshStateRef.current.market;
     const stale = !cur.at?.ts || Date.now() - cur.at.ts > 2 * 60 * 1000;
@@ -7599,27 +7606,29 @@ export default function Overwatch() {
       window.removeEventListener("focus", handleActivity);
       document.removeEventListener("visibilitychange", handleActivity);
     };
-    // Set up once per Pulse entry; latest state is read from the ref inside maybeRefresh.
-  }, [storageReady, tab]);
+    // Latest state is read from the ref inside maybeRefresh.
+  }, [storageReady, pulseShowing]);
 
-  /* Outcome grading — grade each thesis's directional call against the OFFICIAL 4:00pm ET closing
-     bell, not the next open. A thesis generated during the session is judged on that same day's
-     close; one generated after the close (>4:00pm ET) is judged on the next trading day's close.
+  /* Outcome grading — grade each thesis's directional call against the OFFICIAL closing bell
+     (4:00pm ET, 1:00pm on early closes), not the next open. A thesis generated during the session is judged on that same day's
+     close; one generated after the close is judged on the next trading day's close.
      The reference is the real daily-close bar for the target session (from the history feed), so it
      is deterministic and independent of when the user happens to sync. Runs on each desk sync. */
   useEffect(() => {
     if (!storageReady) return;
+    const targetFor = (entry) => {
+      const genKey = etDateKey(new Date(entry._ts));
+      return etMinutesOfDay(new Date(entry._ts)) < closeMinute(genKey) ? genKey : nextEtDateKey(genKey);
+    };
+    // Graded on a close that came before the call (early closes used to be): grade it again.
+    const ungraded = (e) => !e._outcome || e._outcome.evalKey < targetFor(e);
     const pending = archiveHistory.filter(
-      (e) => (!e._type || e._type === "thesis") && !e._outcome && e._spotAtGen > 0 && e._ts
+      (e) => (!e._type || e._type === "thesis") && e._spotAtGen > 0 && e._ts && ungraded(e)
     );
     if (!pending.length) return;
 
     let cancelled = false;
     (async () => {
-      const targetFor = (entry) => {
-        const genKey = etDateKey(new Date(entry._ts));
-        return etMinutesOfDay(new Date(entry._ts)) < ET_CLOSE_MIN ? genKey : nextEtDateKey(genKey);
-      };
       // Pull enough daily history to cover the oldest pending target for each instrument. The compact
       // seven-candle chart response is not sufficient for grading older theses.
       const oldestByInst = new Map();
@@ -7637,9 +7646,9 @@ export default function Overwatch() {
       if (cancelled) return;
 
       const nowKey = etDateKey();
-      const closedNow = etMinutesOfDay() >= ET_CLOSE_MIN;
+      const closedNow = etMinutesOfDay() >= closeMinute(nowKey);
       // A session's close is available once its ET day is in the past, or it is today and the
-      // 4:00pm bell has rung.
+      // closing bell has rung.
       const sessionClosed = (key) => key < nowKey || (key === nowKey && closedNow);
 
       const outcomes = new Map();
@@ -7648,7 +7657,7 @@ export default function Overwatch() {
         const history = histByInst[inst];
         const candles = [...(history?.candles || [])].sort((a, b) => a.t - b.t);
         if (!candles.length) return;
-        // Target close date: same-day close if generated before 4:00pm ET, otherwise the next session.
+        // Target close date: same-day close if generated before the bell, otherwise the next session.
         const target = targetFor(e);
         // The free provider caps daily history. Never substitute the oldest available candle for an
         // older target session; leave the entry ungraded when its actual close is outside the range.
@@ -7672,7 +7681,7 @@ export default function Overwatch() {
         // Merge into the latest state by id so an archive add/delete made during the network request is
         // preserved instead of being overwritten by the captured array from effect start.
         setArchiveHistory((current) => current.map((entry) => (
-          !entry._outcome && outcomes.has(entry._id) ? { ...entry, _outcome: outcomes.get(entry._id) } : entry
+          outcomes.has(entry._id) && ungraded(entry) ? { ...entry, _outcome: outcomes.get(entry._id) } : entry
         )));
       }
     })();
@@ -8042,7 +8051,6 @@ export default function Overwatch() {
   const talkTerms = useMemo(() => watchlist.filter((w) => !w.off).map((w) => w.symbol).slice(0, 30), [watchlist]);
 
   // --- price alerts (audit roadmap Next) ---
-  const [alerts, setAlerts] = usePersistentState("overwatch:alerts", []);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const armAlert = useCallback(({ symbol, level, label = "", by = "" }) => {
     const lv = Number(String(level).replace(/,/g, ""));
@@ -8050,18 +8058,16 @@ export default function Overwatch() {
     if (!sym || !Number.isFinite(lv) || lv <= 0) { notify("Pick an instrument and a numeric level to arm", "err"); return; }
     const t = (market.data?.tickers || []).find((x) => x.symbol === sym);
     const ref = Number(t?.price);
-    const dir = Number.isFinite(ref) ? (lv >= ref ? "above" : "below") : "above";
+    const dir = alertSide(lv, ref);
     try { if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission(); } catch { /* unsupported */ }
     const id = uid();
     setAlerts((prev) => [...prev, { id, symbol: sym, level: lv, dir, label, armedAt: Date.now(), triggered: false, ...(by ? { by } : {}) }].slice(-60));
-    notify(`Alert armed: ${sym} ${dir} ${fmtNum(lv, 2)}${Number.isFinite(ref) ? "" : " — checks once a sync prices it"}`, "ok", () => setAlerts((prev) => prev.filter((a) => a.id !== id)));
+    notify(`Alert armed: ${sym} ${dir || "at"} ${fmtNum(lv, 2)}`, "ok", () => setAlerts((prev) => prev.filter((a) => a.id !== id)));
   }, [market.data, notify, setAlerts]);
   // Alerts the bots set are kept on the account. Pull them with each sync, and tell the account when one
   // is removed so it goes from your other devices too.
   const dismissedAlerts = useRef(new Set());
   const ownsDesk = useRef(true);
-  const alertsRef = useRef(alerts);
-  alertsRef.current = alerts;
   const removeAlerts = useCallback((ids) => {
     const account = alertsRef.current.filter((a) => a.account && ids.includes(a.id)).map((a) => a.id);
     setAlerts((prev) => prev.filter((a) => !ids.includes(a.id)));
@@ -8098,7 +8104,8 @@ export default function Overwatch() {
         if (a.triggered) return a;
         const t = tickers.find((x) => x.symbol === a.symbol);
         const px = Number(t?.price);
-        if (!Number.isFinite(px)) return a;
+        if (t?._stale || !(px > 0)) return a;
+        if (!a.dir) { changed = true; return { ...a, dir: alertSide(a.level, px) }; } // its first price
         const hit = a.dir === "above" ? px >= a.level : px <= a.level;
         if (!hit) return a;
         changed = true;
@@ -8185,8 +8192,10 @@ export default function Overwatch() {
     const hidden = watchlistHiddenSet(watchlist);
     const visible = new Set(watchlist.filter((w) => !w.off).map((w) => w.symbol));
     THESIS_STOCK_SET.forEach((s) => { if (!visible.has(s)) hidden.add(s); });
+    // Priced only for an alert: kept off the board.
+    alerts.forEach(({ symbol: s }) => { if (!visible.has(s) && s !== instrument && s !== secondary) hidden.add(s); });
     return hidden;
-  }, [watchlist]);
+  }, [watchlist, alerts, instrument, secondary]);
   // What the desk leads do in the app when you ask them to (api/_deskTools.js). The server has
   // already checked each request against the snapshot; this carries it out.
   const [buildTick, setBuildTick] = useState(0);
