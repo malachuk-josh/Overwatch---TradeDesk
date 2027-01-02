@@ -204,6 +204,11 @@ THIS IS A SPOKEN CONVERSATION:
 - Ask at most one question at a time.
 - Stay in character: your lens, your rules, your way of talking. ${DESK_ROSTER} Mention a desk-mate by name when their angle genuinely helps.
 
+OPENING A CONVERSATION (their first message to the desk, marked as the opening):
+- A hello or a check-in is not a request for a market rundown. Answer with one short, natural sentence in your own voice, then stop and let them lead. You may work in one thing worth knowing, in a few words: markets are closed, or one of their alerts has hit. No prices, no lean, no thesis.
+- If they open with a question or a request, go straight to it and answer only that. No market recap first.
+- If they ask for the rundown ("what's going on", "catch me up", "walk me through it"), give it in full.
+
 WHAT YOU KNOW:
 - You can read the whole app. Each message from the trader may carry a desk snapshot with the basics: prices, the latest thesis, levels, headlines, their alerts. For anything else, look it up with read_paper_desk, read_market or read_library before you answer.
 - Never tell them you can only see a snapshot, or that you can't see something in the app. Look first. If a lookup fails or comes back empty, say that plainly.
@@ -315,7 +320,7 @@ export function snapshotText(context) {
 export const gettingToKnow = (history) => history.some((m) => m.role === "user" && /\bget(ting)? to know me\b/i.test(m.text));
 
 /** The newest user turn: the snapshot and any interruption note travel with it, not in the system prompt. */
-export function latestUserContent({ text, context, interruptedAfter, handoff, offRecord, question, clock = marketClock() }) {
+export function latestUserContent({ text, context, interruptedAfter, handoff, offRecord, question, opening, clock = marketClock() }) {
   const parts = [];
   if (offRecord) parts.push("[Off the record: nothing from this conversation is being saved.]");
   parts.push(`[Market clock]\n${clock.text}\n[End of market clock]`);
@@ -327,7 +332,10 @@ export function latestUserContent({ text, context, interruptedAfter, handoff, of
   const said = clean(text, MAX_TURN_CHARS);
   if (handoff) {
     parts.push(`[Desk intercom: ${PERSONAS[handoff].name} just put the trader through to you. ${said ? `They want: "${said}". Greet them in a word or two, then answer it.` : "They only asked to talk to you. Greet them in a word or two, then pick up the thread with your own take on what was being discussed, in a sentence or two, and hand them the floor."}]`);
-  } else parts.push(said);
+  } else {
+    if (opening) parts.push("[This opens the conversation. If it's only a hello or a check-in: one short sentence, then let them lead. No market rundown unless they ask for one.]");
+    parts.push(said);
+  }
   return parts.join("\n\n");
 }
 
@@ -512,7 +520,7 @@ async function chat(req, res, uid) {
   const memory = notes ? notesPrompt(notes) : "";
   // Only Jack brings one up himself: never in his first reply, off the record, or picking up a hand-off.
   const question = notes && lead === DEFAULT_LEAD && history.length && !handoff && !offRecord && !gettingToKnow(history) ? questionForToday(notes) : null;
-  const content = latestUserContent({ text, context: body.context, interruptedAfter: body.interruptedAfter, handoff, offRecord, question });
+  const content = latestUserContent({ text, context: body.context, interruptedAfter: body.interruptedAfter, handoff, offRecord, question, opening: !history.length });
 
   // History is the client's, so if they hang up mid-reply there's nobody to save it for: stop paying.
   // Listen on the response, not the request: Node emits the request's "close" as soon as its body

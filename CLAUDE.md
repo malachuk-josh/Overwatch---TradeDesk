@@ -73,6 +73,9 @@ the next one, from the server's clock and `src/marketHours.js`. Feeds stamp a pr
 `dateSnapshot` marks each price with the session it is `from`, and flags headlines that came out after markets last traded
 (`notTradedYetBy`). A price from the last saved copy (feed down) says when it was saved, and sample prices are never sent. `read_market` does the same. Give any new price or dated item the leads can see the same treatment, and never pass a fetch time as a price's time.
 
+The first message of a conversation is marked as the opening (`opening` in `latestUserContent`): a hello gets one short sentence, a question gets
+its answer, and the market rundown comes only when asked for.
+
 The desk shares one conversation. Each reply carries who said it (`by`), and `sanitizeHistory` shows a lead what the
 others said as lines they overheard, never as their own words. A hand-off sends the next lead a turn with `handoff`
 (who passed the trader over), so they speak first; they can't pass the trader straight on.
