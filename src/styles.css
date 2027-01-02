@@ -1976,6 +1976,7 @@ body.talk-on .toasts{bottom:92px}
 .bots-pad{padding:16px;min-width:0}
 .bots-pad h3{font-size:15px;margin:0 0 4px}
 .bots-pad p{font-size:12.5px;line-height:1.55;color:var(--muted);margin:0}
+.bots-head p{grid-column:1}
 .bots-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr;column-gap:20px}
 .bots-acct{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;color:var(--muted)}
 .bots-acct b{font-size:19px;line-height:1.2;color:var(--text)}
@@ -1993,7 +1994,9 @@ body.talk-on .toasts{bottom:92px}
 .bots-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bots-table th{font-size:11px;font-weight:600;color:var(--muted);text-align:right;padding:6px 10px}
 .bots-table td{text-align:right;padding:9px 10px;border-top:1px solid var(--line);color:var(--text)}
-.bots-table th:first-child,.bots-table td:first-child{text-align:left;padding-left:0;position:sticky;left:0;background:var(--panel)}
+.bots-table th:first-child,.bots-table td:first-child{text-align:left;padding-left:0;position:sticky;left:0}
+/* The pinned names need a solid back only while the other columns are sliding under them. */
+.bots-scroll[data-slid] :is(th,td):first-child{background:var(--panel)}
 .bots-name{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .bot-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:50%;font-size:12px;font-weight:700;color:var(--muted);background:var(--panel2);border:1px solid var(--line2)}
 .bots .up{color:var(--bull)}.bots .down{color:var(--bear)}
@@ -2046,7 +2049,7 @@ button.pnl-day{cursor:pointer}
 @media(max-width:520px){.alert-row{flex-wrap:wrap;row-gap:5px}.alert-row .alert-label{order:9;flex:1 0 100%;white-space:normal}.alert-row .alert-by{margin-right:auto}}
 
 /* ========== GRAPHITE ========== */
-/* Near-black page, charcoal cards that stand off it, orange for "you can press this". Same four roots as light mode: the
+/* Near-black page, smoked-glass cards that stand off it, orange for "you can press this". Same four roots as light mode: the
    nav, talk layer and sheets are portaled, so each carries the theme's class itself. */
 .bd-root.graphite,.bd-bottom-nav.graphite,.talk-layer.graphite,.sheet-wrap.graphite{
   --ink:#101012; --panel:#29292C; --panel2:#232326; --panel3:#36363A;
@@ -2056,7 +2059,7 @@ button.pnl-day{cursor:pointer}
   --bull:#6FD9A0; --bull-dim:rgba(111,217,160,.13);
   --bear:#FF8A9A; --bear-dim:rgba(255,138,154,.13);
   --info:#8EC5E8; --info-dim:rgba(142,197,232,.13);
-  --glass:#29292C; --glass-strong:#29292C; --glass-border:#3F3F45;
+  --glass:rgba(54,54,60,.42); --glass-strong:rgba(30,30,33,.62); --glass-border:rgba(255,255,255,.15);
   --focus-ring:#FFC2A3;
   --acc1:#FF9466; --acc1-hi:#FFA57F; --acc2:#FF9466; --acc2-hi:#FFA57F; --acc3:#FF9466; --on-accent:#2A0F03;
   --acc-rgb:255,148,102; --acc2-rgb:255,148,102; --glow-rgb:255,148,102;
@@ -2065,15 +2068,36 @@ button.pnl-day{cursor:pointer}
   --chart-spot:#F2F0ED; --chart-spot-ink:#1D1D1F;
 }
 html:has(.bd-root.graphite){background:#101012}
-.bd-root.graphite{background-image:none}
-.bd-root.graphite .bd-topbar{background:#1A1A1C}
+/* Glass needs light behind it to show, so the near-black page has a few soft pools of it: cool white, and a little orange. */
+.bd-root.graphite{background-image:
+  radial-gradient(75% 55% at 4% 6%,rgba(222,226,236,.16),transparent 70%),
+  radial-gradient(55% 45% at 102% 36%,rgba(var(--acc-rgb),.13),transparent 68%),
+  radial-gradient(60% 45% at -4% 72%,rgba(206,214,234,.1),transparent 68%),
+  radial-gradient(80% 50% at 90% 104%,rgba(222,226,236,.15),transparent 70%);
+  background-size:100% 100%;background-repeat:no-repeat;background-attachment:fixed}
+/* A bright top edge and a sheen from the corner. Only what floats over the page also dims what's behind it (brightness),
+   so its words stay readable when a light card passes under. */
+.bd-root.graphite .card{
+  background:linear-gradient(155deg,rgba(255,255,255,.085),rgba(255,255,255,.025) 38%,rgba(255,255,255,.045)),var(--glass);
+  -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.02),0 14px 36px rgba(0,0,0,.42);
+}
+/* A card inside a card is a shaded inset: a second pane of glass on top of the first turns milky. */
+.bd-root.graphite .card .card{background:rgba(0,0,0,.2);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.bd-root.graphite .bd-topbar,.bd-bottom-nav.graphite,.talk-layer.graphite :is(.talk-bar,.talk-panel),.bd-root.graphite .drawer,.sheet-wrap.graphite .sheet{
+  background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.025)),var(--glass-strong);
+  -webkit-backdrop-filter:blur(28px) saturate(170%) brightness(.6);backdrop-filter:blur(28px) saturate(170%) brightness(.6);
+}
 .bd-root.graphite::before{background:#1A1A1C}
-.bd-root.graphite .card{background:var(--panel);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-transparency:reduce){
+  .bd-root.graphite{background-image:none}
+  .bd-root.graphite :is(.card,.bd-topbar,.drawer),.bd-bottom-nav.graphite,.talk-layer.graphite :is(.talk-bar,.talk-panel),.sheet-wrap.graphite .sheet{background:var(--panel)}
+}
 .bd-root.graphite .bd-mark{background:var(--panel3)}
-.bd-root.graphite :is(.internals-section,.internals-scorecard,.calendar-summary-tile){background:var(--panel2)}
+.bd-root.graphite :is(.internals-section,.internals-scorecard,.calendar-summary-tile){background:rgba(0,0,0,.2)}
 .bd-root.graphite .btn:not(.btn-ghost,.btn-brass,.btn-sync-icon,.btn-dirty,.talk-cta):hover,.talk-layer.graphite .btn:not(.btn-ghost,.btn-brass):hover{background:#404045;border-color:#606067}
 .bd-root.graphite ::-webkit-scrollbar-thumb:hover{background:#606067}
-.bd-bottom-nav.graphite{background:var(--panel);border-color:var(--line2)}
+.bd-bottom-nav.graphite{border-color:rgba(255,255,255,.2);box-shadow:0 14px 38px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22)}
 .bd-bottom-nav.graphite .bd-bnav-btn:not(.on){color:var(--muted)}
 .bd-bottom-nav.graphite .bd-bnav-btn.on::before{background:var(--brass-dim);border-color:rgba(var(--acc-rgb),.45)}
 .bd-bottom-nav.graphite .bd-bnav-talk{background:var(--brass);box-shadow:0 0 0 1.5px rgba(var(--acc-rgb),.5)}

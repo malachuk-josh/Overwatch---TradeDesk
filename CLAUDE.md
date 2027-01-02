@@ -120,7 +120,8 @@ press this": show state and direction with other colours.
 Three themes: dark, light and graphite (`src/theme.js`; the id is also the CSS class). Colours are tokens in `src/styles.css`:
 use `var(--brass)`, `var(--acc2)`, `rgba(var(--bull-rgb),.4)` and so on, never a literal blue, green or red, and `soft(C.bull, 40)`
 for see-through inline colours. The nav, talk layer and sheets are portaled, so each takes `themeClass(theme)` itself. In graphite
-the accent is orange, so "you can press this" is orange there. TradingView widgets only do light or dark; graphite uses dark.
+the accent is orange, so "you can press this" is orange there. Its cards, header, bottom bar, talk panel and drawers are glass over soft pools of light on a near-black page, and turn solid when
+the device asks for reduced transparency; a card inside a card is a plain shaded inset. TradingView widgets only do light or dark; graphite uses dark.
 
 Alerts, search, notes, theme and settings live in `HeaderMenu`, the three-dot button at the far right on phones and desktop, after
 the account logo. Its badge shows armed or hit alerts.

@@ -226,7 +226,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
       <section className="card bots-pad" aria-label="Performance">
         <h3>Performance</h3>
         <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start).</p>
-        <div className="bots-scroll no-pull">
+        <div className="bots-scroll no-pull" onScroll={(e) => e.currentTarget.toggleAttribute("data-slid", e.currentTarget.scrollLeft > 0)}>
           <table className="bots-table">
             <thead><tr><th>Bot</th><th>Symbol</th><th>Bias</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
             <tbody>
