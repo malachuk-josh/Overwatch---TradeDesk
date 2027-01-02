@@ -1,6 +1,6 @@
 // The paper desk's rules, with no I/O: who trades, how big, what gets refused, and how results add up.
 // Bots only buy options: a call when they expect a rise, a put when they expect a fall. They trade SPY and QQQ
-// (RULES.symbols), except the Desk Swing Trader, which trades the 20 stocks in src/swingStocks.js.
+// (RULES.symbols), except the Desk Swing Trader, which also trades the 20 stocks in src/swingStocks.js.
 // So the most a trade can lose is the premium paid for it.
 // Every trade is flat by the close except the Desk Swing Trader's, which can be held for days.
 // Changing anything here changes the experiment, so start the record over when you do.
@@ -35,7 +35,8 @@ export const RULES = Object.freeze({
   notebookLength: 1200,   // characters in one day's notebook entry
   notebookDays: 5,        // entries a lead keeps; a new day's pushes out the oldest
   swing: Object.freeze({
-    symbols: SWING_SYMBOLS, // one trade at a time on each
+    indexes: ["SPY", "QQQ"], maxStocks: 4, // the fifth place is kept for an index, and can stay empty (swingPlace)
+    symbols: ["SPY", "QQQ", ...SWING_SYMBOLS], // one trade at a time on each
     daysOut: [28, 45],    // calendar days to expiry, so time decay stays slow while it's held
     holdDays: 14,         // calendar days; sold at the first check after that
     minStopPct: 0.75, maxStopPct: 8,
@@ -69,6 +70,15 @@ export function blocked(state, bot, day) {
   const all = Object.keys(BOTS).length * RULES.bankroll;
   if (pnlOn(state, day) <= -all * RULES.deskDailyLossPct / 100) return "the desk hit its daily loss limit";
   return null;
+}
+
+/** Why the swing trader has no place for this symbol, or null. `held` is the symbols it's in now. */
+export function swingPlace(held, symbol) {
+  if (held.includes(symbol)) return `already in a ${symbol} trade`;
+  const { indexes, maxStocks } = RULES.swing;
+  const index = held.find((s) => indexes.includes(s));
+  if (indexes.includes(symbol)) return index ? `the index place is taken by ${index}` : null;
+  return held.filter((s) => !indexes.includes(s)).length >= maxStocks ? `already in ${maxStocks} stocks, and the last place is for an index` : null;
 }
 
 /** Why a swing trade can't be opened because of its company's next report, or null. `next` is the next session's date. */

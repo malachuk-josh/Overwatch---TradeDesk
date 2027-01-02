@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { RULES, earningsProblem, pickContract, planProblem } from "../api/_paperLogic.js";
+import { RULES, earningsProblem, pickContract, planProblem, swingPlace } from "../api/_paperLogic.js";
 import { KEYTERMS } from "../api/voice.js";
 import { paperSection } from "../api/_deskReads.js";
 import { emptyState } from "../api/_paperLogic.js";
@@ -10,8 +10,8 @@ import { normalizeForSpeech } from "../src/voice/normalize.js";
 describe("the swing trader's stocks", () => {
   it("are the owner's 20, and the rules use exactly them", () => {
     expect([...SWING_SYMBOLS].sort()).toEqual(["AAPL", "AMD", "AMZN", "ANT", "AVGO", "GOOGL", "HOOD", "INTC", "META", "MSFT", "MSTR", "MU", "NFLX", "NVDA", "ORCL", "PLTR", "SMCI", "SOFI", "SPCX", "TSLA"]);
-    expect(RULES.swing.symbols).toBe(SWING_SYMBOLS);
-    expect(planProblem({ side: "long", symbol: "SPY", stop: 95, target: 110 }, { last: 100 }, RULES.swing)).toBe("not a symbol the desk trades");
+    expect(RULES.swing.symbols).toEqual(["SPY", "QQQ", ...SWING_SYMBOLS]);
+    expect(planProblem({ side: "long", symbol: "GLD", stop: 95, target: 110 }, { last: 100 }, RULES.swing)).toBe("not a symbol the desk trades");
     expect(planProblem({ side: "long", symbol: "MU", stop: 95, target: 110 }, { last: 100 }, RULES.swing)).toBeNull();
     expect(planProblem({ side: "long", symbol: "MU", stop: 99, target: 102 }, { last: 100 })).toBe("not a symbol the desk trades");
   });
@@ -30,6 +30,10 @@ describe("the swing trader's stocks", () => {
     const c = (strike, ask) => ({ contract: `MU${strike}`, strike, expiry: "2027-02-05", bid: ask - 0.2, ask, last: ask - 0.1 });
     expect(pickContract([c(670, 53), c(680, 47), c(690, 42), c(700, 38)], { last: 680 }, 100_000)).toMatchObject({ strike: 700, qty: 1, risk: 1900 });
     expect(pickContract([c(680, 47)], { last: 680 }, 100_000).refused).toMatch(/costs too much/);
+  });
+  it("gives the index its own place", () => {
+    expect([swingPlace([], "NVDA"), swingPlace(["AMD", "MU", "ANT", "META"], "NVDA"), swingPlace(["AMD", "MU", "ANT", "META"], "QQQ"), swingPlace(["QQQ"], "SPY"), swingPlace(["NVDA"], "SPY"), swingPlace(["QQQ", "MU"], "MU")])
+      .toEqual([null, "already in 4 stocks, and the last place is for an index", null, "the index place is taken by QQQ", null, "already in a MU trade"]);
   });
   it("knows when a report is too close", () => {
     expect([earningsProblem("2027-02-24", "2027-01-05"), earningsProblem("2027-01-05", "2027-01-05"), earningsProblem(undefined, "2027-01-05")])

@@ -303,9 +303,9 @@ describe("the paper desk", () => {
   });
 
   describe("the desk's swing trade", () => {
-    const IDEA = { side: "long", symbol: "AAPL", stop: 490, target: 520, reason: "Breadth is improving." };
+    const IDEA = { side: "long", symbol: "SPY", stop: 490, target: 520, reason: "Breadth is improving." };
     const LONG = { close: [], open: [IDEA], reason: "The desk leans long.", notebook: "Watching breadth." };
-    const CLOSE = { close: [{ symbol: "AAPL", reason: "The thesis broke." }], open: [], reason: "Done." };
+    const CLOSE = { close: [{ symbol: "SPY", reason: "The thesis broke." }], open: [], reason: "Done." };
     const next = (iso, close) => { vi.setSystemTime(new Date(iso)); closeAt = close; };
     const overnight = () => { for (const o of brokers.paper.orders.values()) if (o.status === "new") o.status = "expired"; };
     const enter = async () => { answers.swing = LONG; at("10:05"); await tick(); at("10:20"); await tick(); };
@@ -326,7 +326,7 @@ describe("the paper desk", () => {
       const [t] = by("swing");
       expect(t).toMatchObject({ status: "open", swing: true, side: "long", expiry: "2027-02-05", stop: 490, target: 520, qty: 20, resting: true });
       const day = state().days["2027-01-05"].swing;
-      expect(day).toMatchObject({ action: "trade", moves: [{ action: "long", symbol: "AAPL", reason: "Breadth is improving." }] });
+      expect(day).toMatchObject({ action: "trade", moves: [{ action: "long", symbol: "SPY", reason: "Breadth is improving." }] });
       expect(day.views.map((v) => v.id).sort()).toEqual(["connors", "jack", "jesse", "mike", "ptj"]);
       for (const n of ["Jack", "Uncle Jesse", "Cousin Mike", "Coach Paul", "Professor Lou"]) expect(prompts["swing Jack"]).toContain(`${n} sees higher prices.`);
       expect(state().notebooks.swing[0].text).toBe("Watching breadth.");
@@ -401,47 +401,65 @@ describe("the paper desk", () => {
 
     it("holds up to five trades, one a symbol, each at 2% risk, with alerts for each", async () => {
       const idea = (symbol, over = {}) => ({ ...IDEA, symbol, ...over });
-      answers.swing = { ...LONG, open: [idea("AAPL"), idea("NVDA", { side: "short", stop: 515, target: 480 }), idea("ANT"), idea("ANT"), idea("GME")] };
+      answers.swing = { ...LONG, open: [idea("SPY"), idea("NVDA", { side: "short", stop: 515, target: 480 }), idea("ANT"), idea("ANT"), idea("GME")] };
       at("10:05"); await tick(); at("10:20"); await tick();
-      expect(by("swing").map((t) => [t.symbol, t.side, t.status, t.risk, t.resting])).toEqual([["AAPL", "long", "open", 2000, true], ["NVDA", "short", "open", 2000, true], ["ANT", "long", "open", 2000, true]]);
+      expect(by("swing").map((t) => [t.symbol, t.side, t.status, t.risk, t.resting])).toEqual([["SPY", "long", "open", 2000, true], ["NVDA", "short", "open", 2000, true], ["ANT", "long", "open", 2000, true]]);
       const day = state().days["2027-01-05"].swing;
       expect(day.moves.map((m) => m.refused)).toEqual([undefined, undefined, undefined, "already in a ANT trade", "not a symbol the desk trades"]);
       expect(day.refused).toBe("ANT: already in a ANT trade; not a symbol the desk trades");
       const armed = async () => (await post("alerts")).data.alerts.filter((a) => a.by === "swing").map((a) => `${a.symbol} ${a.level} ${a.dir}`).sort();
-      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "NVDA 480 below", "NVDA 515 above", "AAPL 490 below", "AAPL 520 above"].sort());
+      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "NVDA 480 below", "NVDA 515 above", "SPY 490 below", "SPY 520 above"].sort());
       const row = async () => (await post("status")).data.rows.find((r) => r.id === "swing");
-      expect(await row()).toMatchObject({ open: 3, trades: 3, symbols: ["AAPL", "NVDA", "ANT"] });
+      expect(await row()).toMatchObject({ open: 3, trades: 3, symbols: ["SPY", "NVDA", "ANT"] });
 
       // The next day one comes off and its place is used. Only its own alerts go.
       overnight(); next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick(); next("2027-01-06T12:20:00-05:00", closeAt);
-      expect(by("swing").filter((t) => t.status === "open")).toHaveLength(3); // the answer hasn't changed: still no second AAPL, NVDA or ANT
-      overnight(); answers.swing = { close: [{ symbol: "NVDA", reason: "Broke." }], open: [idea("NVDA"), idea("MU"), idea("PLTR"), idea("AAPL")], reason: "Rotating." };
+      expect(by("swing").filter((t) => t.status === "open")).toHaveLength(3); // the answer hasn't changed: still no second SPY, NVDA or ANT
+      overnight(); answers.swing = { close: [{ symbol: "NVDA", reason: "Broke." }], open: [idea("NVDA"), idea("MU"), idea("PLTR"), idea("SPY")], reason: "Rotating." };
       next("2027-01-07T12:05:00-05:00", "2027-01-07T16:00:00-05:00"); await tick();
-      expect(by("swing").filter((t) => t.status === "open").map((t) => `${t.symbol} ${t.side}`).sort()).toEqual(["ANT long", "MU long", "NVDA long", "AAPL long", "PLTR long"].sort());
+      expect(by("swing").filter((t) => t.status === "open").map((t) => `${t.symbol} ${t.side}`).sort()).toEqual(["ANT long", "MU long", "NVDA long", "SPY long", "PLTR long"].sort());
       expect(await row()).toMatchObject({ open: 5, closed: 1, trades: 6 });
-      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "MU 490 below", "MU 520 above", "NVDA 490 below", "NVDA 520 above", "AAPL 490 below", "AAPL 520 above", "PLTR 490 below", "PLTR 520 above"].sort());
+      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "MU 490 below", "MU 520 above", "NVDA 490 below", "NVDA 520 above", "SPY 490 below", "SPY 520 above", "PLTR 490 below", "PLTR 520 above"].sort());
       const live = (await post("status")).data;
       expect(live.rows.reduce((n, r) => n + r.pnl, 0)).toBeCloseTo(live.account.value - 1_000_000, 2);
       expect(prompts["swing Jack"]).toContain("3 are open now");
       // Full, so nothing more today or tomorrow.
-      overnight(); answers.swing = { ...LONG, open: [idea("AAPL")] }; next("2027-01-08T12:05:00-05:00", "2027-01-08T16:00:00-05:00"); await tick();
-      expect(state().days["2027-01-08"].swing.refused).toBe("AAPL: already in 5 trades");
+      overnight(); answers.swing = { ...LONG, open: [idea("SPY")] }; next("2027-01-08T12:05:00-05:00", "2027-01-08T16:00:00-05:00"); await tick();
+      expect(state().days["2027-01-08"].swing.refused).toBe("SPY: already in 5 trades");
     });
 
     it("sells before its company reports, and won't buy into a report or without a date", async () => {
       reports = { AAPL: "2027-01-07", NVDA: "2027-01-06", ANT: null };
       const idea = (symbol) => ({ ...IDEA, symbol });
-      answers.swing = { ...LONG, open: [idea("AAPL"), idea("NVDA"), idea("ANT")] };
+      answers.swing = { ...LONG, open: [idea("AAPL"), idea("NVDA"), idea("ANT"), idea("SPY")] };
       at("10:05"); await tick(); at("10:20"); await tick();
-      expect(state().days["2027-01-05"].swing.moves.map((m) => m.refused)).toEqual([undefined, "it reports earnings on Jan 6", "its next earnings date isn't known"]);
+      expect(state().days["2027-01-05"].swing.moves.map((m) => m.refused)).toEqual([undefined, "it reports earnings on Jan 6", "its next earnings date isn't known", undefined]);
       expect(prompts["swing Jack"]).toContain('"AAPL":"2027-01-07"');
+      const aapl = () => by("swing").find((t) => t.symbol === "AAPL");
       at("15:25"); await tick();
-      expect(by("swing")[0].status).toBe("open");
+      expect(aapl().status).toBe("open");
       overnight(); answers.swing = { close: [], open: [], reason: "Hold." }; reports = null; // the lookup is down: the known date still stands
       next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
-      expect(by("swing")[0].status).toBe("open");
+      expect(aapl().status).toBe("open");
       next("2027-01-06T15:25:00-05:00", closeAt); await tick();
-      expect(by("swing")[0]).toMatchObject({ status: "closed", how: "earnings" });
+      expect(aapl()).toMatchObject({ status: "closed", how: "earnings" });
+      expect(by("swing").find((t) => t.symbol === "SPY").status).toBe("open"); // an index has no report
+    });
+
+    it("keeps the fifth place for an index, which can sit empty", async () => {
+      const idea = (symbol) => ({ ...IDEA, symbol }), moves = (d) => state().days[d].swing.moves.map((m) => [m.symbol, m.refused]);
+      const full = "already in 4 stocks, and the last place is for an index";
+      answers.swing = { ...LONG, open: ["NVDA", "MU", "PLTR", "AMD", "ANT"].map(idea) };
+      at("10:05"); await tick(); at("10:20"); await tick();
+      expect(moves("2027-01-05")).toEqual([["NVDA", undefined], ["MU", undefined], ["PLTR", undefined], ["AMD", undefined], ["ANT", full]]);
+      overnight(); answers.swing = { ...LONG, open: ["ANT", "QQQ"].map(idea) };
+      next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
+      expect(moves("2027-01-06")).toEqual([["ANT", full], ["QQQ", undefined]]);
+      expect(by("swing").filter((t) => t.status === "open")).toHaveLength(5);
+      // Closing a stock frees a stock's place, never a second index.
+      overnight(); answers.swing = { close: [{ symbol: "MU", reason: "Broke." }], open: ["SPY", "ANT"].map(idea), reason: "Swap." };
+      next("2027-01-07T12:05:00-05:00", "2027-01-07T16:00:00-05:00"); await tick();
+      expect(moves("2027-01-07")).toEqual([["MU", undefined], ["SPY", "the index place is taken by QQQ"], ["ANT", undefined]]);
     });
 
     it("keeps the leads' own trades to SPY and QQQ", async () => {

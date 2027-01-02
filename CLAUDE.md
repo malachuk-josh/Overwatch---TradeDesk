@@ -184,7 +184,7 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   repeated. Trades are flat 40 minutes before the close, except the swing trade.
 - The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give
   views, then Jack decides (`moves` on the day's record). It holds up to five trades at once (`maxOpen`), one per symbol, each
-  risking 2%, on the 20 stocks in `src/swingStocks.js`, the one list the rules, the app's pickers and the voice desk all read. It buys options 28 to 45 days
+  risking 2%. At most four can be stocks; the fifth place is kept for SPY or QQQ and can sit empty (`swingPlace`). It trades the 20 stocks in `src/swingStocks.js`, the one list the rules, the app's pickers and the voice desk all read. It buys options 28 to 45 days
   out and holds for up to 14 days. `earningsDates` looks up each stock's next report once a day: a trade is sold in the last session before it,
   and none is opened that would report by the next session or whose date isn't known.
   Option orders last one day, so `protect` rests a new stop each morning. Starting over (`startOver`) keeps its open trade, but only what it
