@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceNow, recordBalance, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, orderTypes, pickContract, planProblem, profitDays, standings } from "../api/_paperLogic.js";
+import { balanceNow, recordBalance, spyLine, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, orderTypes, pickContract, planProblem, profitDays, standings } from "../api/_paperLogic.js";
 
 const price = { bid: 99.99, ask: 100.01, last: 100 };
 const long = { side: "long", symbol: "SPY", stop: 99, target: 102 };
@@ -116,6 +116,16 @@ describe("results", () => {
     expect(orderTypes({ status: "closed", how: "target" })).toEqual({ entryType: "market", exitType: "market" });
     expect(orderTypes({ status: "closed", how: "floor" })).toEqual({ entryType: "market", exitType: "stop" });
     expect(orderTypes({ status: "open" })).toEqual({ entryType: "market", exitType: null });
+  });
+  it("draws holding SPY between the prices its return is measured from", () => {
+    const state = { ...emptyState(1_000_000), spy: { start: 100, last: 99 } };
+    const bars = Array.from({ length: 200 }, (_, i) => ({ t: 900 + i * 10, c: i }));
+    const line = spyLine(state, bars, {});
+    expect([line[0], line[1], line.at(-1), line.length]).toEqual([100, 10, 99, 42]); // the bars before the start are left out
+    expect(spyLine(state, bars, { SPY: { last: 101 } }).at(-1)).toBe(101);
+    expect(spyLine(state, bars.slice(0, 12), {})).toEqual([100, 10, 11, 99]);
+    expect(spyLine(state, [], {})).toBeNull();
+    expect(spyLine({ ...state, spy: null }, bars, {})).toBeNull();
   });
   it("ranks bots, marks open trades and measures drawdown", () => {
     const state = emptyState(1);

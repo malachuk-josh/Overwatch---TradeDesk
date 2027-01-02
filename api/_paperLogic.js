@@ -311,6 +311,15 @@ export function balanceNow(state, prices) {
   return { value, change: round(value - base), changePct: round((value / base - 1) * 100), day, line: [base, ...line.map(([, v]) => v), value] };
 }
 
+/** Holding SPY since the test began, as prices for a small line. It starts and ends on the prices `standings` measures between. */
+export function spyLine(state, bars, prices = {}, points = 40) {
+  const since = bars.filter((b) => b.t * 1000 >= state.startedAt).map((b) => b.c);
+  if (!state.spy || !since.length) return null;
+  const step = Math.max(1, since.length / points);
+  const some = Array.from({ length: Math.min(points, since.length) }, (_, i) => since[Math.floor(i * step)]);
+  return [state.spy.start, ...some, prices.SPY?.last || state.spy.last];
+}
+
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
 export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;
