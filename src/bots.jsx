@@ -223,7 +223,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
       </section>
 
       <section className="card bots-pad">
-        <h3>Today's trades</h3>
+        <h3>Today's decisions / Open trades</h3>
         {!current.length && <p>No trades yet today.</p>}
         {current.map(tradeRow)}
       </section>
