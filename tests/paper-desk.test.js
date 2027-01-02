@@ -400,6 +400,30 @@ describe("the paper desk", () => {
       expect(state().trades.map((t) => t.bot)).toEqual(["swing"]);
     });
 
+    it("starts the balance, both lines and the calendar from the moment it starts again", async () => {
+      await enter(); premium = 3; spy = 505; at("15:25"); await tick();
+      const before = (await post("status")).data;
+      expect(before.account.value).not.toBe(1_000_000);
+      const { data } = await post("reset");
+      expect(data.account).toMatchObject({ value: 1_000_000, change: 0, since: Date.now() });
+      expect(new Set(data.account.line)).toEqual(new Set([1_000_000]));
+      expect(data.spyPct).toBe(0);
+      expect(state().spy).toEqual({ start: 505, last: 505 });
+      expect((await post("account")).data.account.value).toBe(1_000_000);
+      const swing = (d) => d.rows.find((r) => r.id === "swing");
+      expect(swing(data).pnl).toBe(0);
+      // From here on, only what it makes now counts, and every figure agrees.
+      premium = 3.5; overnight(); next("2027-01-06T09:46:00-05:00", "2027-01-06T16:00:00-05:00"); spy = 510; await tick();
+      const later = (await post("status")).data;
+      const gain = later.account.value - 1_000_000;
+      expect(gain).toBeGreaterThan(0);
+      expect(later.account.line[0]).toBe(1_000_000);
+      expect(later.rows.reduce((n, r) => n + r.pnl, 0)).toBeCloseTo(gain, 2);
+      const days = Object.values(later.profitDays).flatMap((d) => Object.values(d)).reduce((n, d) => n + d.pnl, 0);
+      expect(days).toBeCloseTo(gain, 2);
+      expect(later.spyPct).toBe(0.99);
+    });
+
     it("hides the retired coin flip without erasing it", async () => {
       await enter();
       const s = state(); s.trades.push({ ...s.trades[0], id: "old", bot: "coin", status: "closed", exit: 1, pnl: -100, how: "floor" }); s.days["2027-01-05"].coin = { action: "long", reason: "Heads or tails." };
