@@ -210,7 +210,8 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   are generated and kept in Redis. `sw.js` must never get a fetch handler, or it could pin an old version.
 - The P&L calendar (`src/pnlCalendar.jsx`) shows each day's profit with its closed and open trade counts; picking a day opens its trades (`op: "day"`, `tradesOn`). `profitDays` counts a trade held for days by what
   it moved on each (`dayEnd` on the trade, written by `recordBalance`), so a past day never changes. A holiday gets nothing. Weeks add up all
-  five days, even across two months; the month's total counts only its own days.
+  five days, even across two months; the month's total counts only its own days. Each figure's percentage is against the balance it
+  opened with ($1,000,000 plus earlier days, or a bot's own $100,000), so a day matches the Forward test card.
 - Owner controls (pause, check, start over) use `ARCHIVE_ADMIN_USER_ID` / `ARCHIVE_ADMIN_EMAIL`.
 
 ### Finished theses are never only in the browser

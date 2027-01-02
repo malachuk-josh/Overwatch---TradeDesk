@@ -2014,7 +2014,8 @@ body.talk-on .toasts{bottom:92px}
 .pnl-day-name{font-size:11px;font-weight:600;color:var(--muted);text-align:center}
 .pnl-day{display:flex;flex-direction:column;justify-content:space-between;min-height:50px;padding:5px 3px;border:1px solid var(--line);border-radius:8px;background:none;font:inherit;text-align:center;font-variant-numeric:tabular-nums}
 .pnl-day small{font-size:10.5px;color:var(--muted)}
-.pnl-day b{font-size:12px;white-space:nowrap}
+.pnl-day b{font-size:12px}
+.pnl-day b span{white-space:nowrap}
 .pnl-day.other{opacity:.6}
 .pnl-day.up{background:rgba(var(--bull-rgb),.2);border-color:rgba(var(--bull-rgb),.5)}
 .pnl-day.down{background:rgba(var(--bear-rgb),.2);border-color:rgba(var(--bear-rgb),.5)}
@@ -2030,8 +2031,8 @@ button.pnl-day{cursor:pointer}
 .bots-row .nowrap{white-space:nowrap}
 .bots-res{float:right;margin-left:10px;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn,.pnl-head .btn,.pnl-who .btn{min-height:44px}}
-@media(max-width:760px){.pnl-day{padding:5px 0}.pnl-day b{font-size:10px;letter-spacing:-.02em}}
-@media(max-width:359px){.pnl-grid{gap:2px}.pnl-day b{font-size:8.5px}.pnl-day small{font-size:9px}}
+@media(max-width:760px){.pnl-day{padding:5px 0}.pnl-day b{font-size:10px;letter-spacing:-.02em}.pnl-day b span+span{font-size:9px;letter-spacing:-.04em}}
+@media(max-width:359px){.pnl-grid{gap:2px}.pnl-day b{font-size:8.5px}.pnl-day b span+span{font-size:7.5px}.pnl-day small{font-size:9px}}
 
 /* ---- Who set a price alert ---- */
 .alert-by{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;font-weight:600;color:var(--text)}

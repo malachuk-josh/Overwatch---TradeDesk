@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts, standing, swingAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, spyLine, standings, startOver, tradesOn, writeNotebook } from "./_paperLogic.js";
+import { ACCOUNT_START, BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, spyLine, standings, startOver, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -547,7 +547,7 @@ async function status(req, uid) {
     owner, account: worthOf(state, prices, bars),
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
-    rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
+    rules: { account: ACCOUNT_START, bankroll: RULES.bankroll, riskPct: RULES.riskPct },
     ...standings(state, prices),
     spyLine: spyLine(state, bars, prices),
     profitDays: profitDays(state, prices),
