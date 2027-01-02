@@ -495,13 +495,29 @@ async function pricesFor(account, open) {
 }
 const holding = (state) => state.trades.filter((t) => ["open", "closing"].includes(t.status));
 
+// SPY's half-hour bars since the test began, asked for at most every five minutes. The two small lines are drawn at their times.
+let spyBars = { at: 0, since: 0, bars: [] };
+async function barsSince(account, startedAt) {
+  if (!account) return [];
+  if (spyBars.since === startedAt && Date.now() - spyBars.at < 5 * 60_000) return spyBars.bars;
+  let bars = spyBars.since === startedAt ? spyBars.bars : [];
+  try {
+    bars = (await broker.sessionBars(account, ["SPY"], Math.ceil((Date.now() - startedAt) / 86_400_000) + 1, btEt)).SPY;
+  } catch (error) { console.error("SPY line failed:", error?.message); }
+  spyBars = { at: Date.now(), since: startedAt, bars };
+  return bars;
+}
+
 // Every open screen asks for the balance every few seconds, so an answer is shared for a moment.
 let seenState = { at: 0 }, seenBalance = { at: 0 };
 function balance() {
   const now = Date.now();
   if (!(now - seenBalance.at < 5_000)) {
     if (!(now - seenState.at < 30_000)) seenState = { at: now, data: loadState() };
-    seenBalance = { at: now, data: seenState.data.then(async (state) => balanceNow(state, await pricesFor(broker.account(), holding(state)))) };
+    seenBalance = { at: now, data: seenState.data.then(async (state) => {
+      const account = broker.account();
+      return balanceNow(state, ...await Promise.all([pricesFor(account, holding(state)), barsSince(account, state.startedAt)]));
+    }) };
     seenBalance.data.catch(() => { seenState = { at: 0 }; seenBalance = { at: 0 }; });
   }
   return seenBalance.data;
@@ -521,26 +537,16 @@ const tradeView = (t) => {
   return { id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt, ...orderTypes(t) };
 };
 
-// SPY's half-hour bars since the test began, asked for at most every five minutes. Without them the line is left out.
-let spyBars = { at: 0, since: 0, bars: [] };
-async function barsSince(account, startedAt) {
-  if (spyBars.since === startedAt && Date.now() - spyBars.at < 5 * 60_000) return spyBars.bars;
-  try {
-    const { SPY } = await broker.sessionBars(account, ["SPY"], Math.ceil((Date.now() - startedAt) / 86_400_000) + 1, btEt);
-    spyBars = { at: Date.now(), since: startedAt, bars: SPY };
-    return SPY;
-  } catch (error) { console.error("SPY line failed:", error?.message); return []; }
-}
-
 async function status(req, uid) {
-  const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
+  const { account, state, prices, today, owner } = await paperFacts(req, uid);
+  const bars = await barsSince(account, state.startedAt);
   return {
-    owner, account: worth,
+    owner, account: balanceNow(state, prices, bars),
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
     ...standings(state, prices),
-    spyLine: account && state.spy ? spyLine(state, await barsSince(account, state.startedAt), prices) : null,
+    spyLine: spyLine(state, bars, prices),
     profitDays: profitDays(state, prices),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.

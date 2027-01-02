@@ -52,7 +52,7 @@ const Spark = ({ line, ...rest }) => {
   return <svg viewBox="0 0 120 28" {...rest}><polyline points={points} /></svg>;
 };
 
-/** What the account is worth right now, with its latest session as a line. Green when it's up, red when it's down. */
+/** What the account is worth right now, with a line since the test began and the latest session's change. */
 const AccountValue = ({ first, getToken }) => {
   const [acct, setAcct] = useState(first);
   useEffect(() => { if (first) setAcct(first); }, [first]);
@@ -71,10 +71,10 @@ const AccountValue = ({ first, getToken }) => {
   const { value, change, changePct, day, line } = acct;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   return (
-    <div className={`bots-acct ${tone(change)}`} aria-label="Account balance">
+    <div className="bots-acct" aria-label="Account balance">
       <b>${cash(value)}</b>
-      <Spark line={line} aria-hidden="true" />
-      <span>{change ? (change < 0 ? "−" : "+") : ""}${cash(Math.abs(change))} ({pct(changePct)}) {!day || day === today ? "today" : shortDay(day)}</span>
+      <Spark className={tone(value - line[0])} line={line} aria-hidden="true" />
+      <span className={tone(change)}>{change ? (change < 0 ? "−" : "+") : ""}${cash(Math.abs(change))} ({pct(changePct)}) {!day || day === today ? "today" : shortDay(day)}</span>
     </div>
   );
 };

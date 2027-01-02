@@ -242,8 +242,8 @@ function sessionFromTrades(all) {
 }
 
 /**
- * Write down the balance at a check: { day, base, line: [[time, value], …] }. A new session starts from the
- * last one's closing balance. Checks after the close still count for that day; other closed days add nothing.
+ * Write down the balance at a check: { day, base, line: [[time, value], …], past }. A new session starts from the
+ * last one's closing balance, and the sessions before it are kept in `past`, one value a half hour. Checks after the close still count for that day; other closed days add nothing.
  */
 export function recordBalance(state, prices, day, now, marketOpen) {
   const held = state.trades.filter(isHeld);
@@ -262,7 +262,11 @@ export function recordBalance(state, prices, day, now, marketOpen) {
     state.balance = sessionFromTrades(state);
     if (state.balance) state.balance.line.push([now, value]);
   }
-  if (marketOpen && state.balance?.day !== day) state.balance = { day, base: state.balance ? state.balance.line.at(-1)?.[1] ?? state.balance.base : ACCOUNT_START, line: [] };
+  if (marketOpen && state.balance?.day !== day) {
+    const { base = ACCOUNT_START, line = [], past = [] } = state.balance || {};
+    const halfHours = [...new Map(line.map((p) => [Math.floor(p[0] / 1_800_000), p])).values()];
+    state.balance = { day, base: line.at(-1)?.[1] ?? base, line: [], past: [...past, ...halfHours] };
+  }
   if (state.balance?.day === day) state.balance.line.push([now, value]);
   endDay(state.balance?.day === day);
   return value;
@@ -304,20 +308,31 @@ export function tradesOn(state, day, prices = {}) {
     .map((d) => ({ ...t, dayPnl: d.pnl, held: !d.closed, openPnl: openProfit(t, prices) })));
 }
 
-/** The balance now, how far it is from the close before the latest session, and the line between the two. */
-export function balanceNow(state, prices) {
+/** SPY's half-hour bars since the test began, thinned evenly. Both small lines take their points at these times. */
+const LINE_POINTS = 40;
+function lineBars(state, bars) {
+  const since = bars.filter((b) => b.t * 1000 >= state.startedAt);
+  return Array.from({ length: Math.min(LINE_POINTS, since.length) }, (_, i) => since[Math.floor(i * Math.max(1, since.length / LINE_POINTS))]);
+}
+
+/**
+ * The balance now, how far it is from the close before the latest session, and the line since the test began.
+ * The line has a point for each of SPY's bars, so it covers the same time as `spyLine`; without them it uses every check.
+ */
+export function balanceNow(state, prices, bars = []) {
   const value = bookValue(state, prices);
-  const { day, base, line } = state.balance || sessionFromTrades(state) || { day: null, base: ACCOUNT_START, line: [] };
-  return { value, change: round(value - base), changePct: round((value / base - 1) * 100), day, line: [base, ...line.map(([, v]) => v), value] };
+  const { day, base, line, past = [] } = state.balance || sessionFromTrades(state) || { day: null, base: ACCOUNT_START, line: [] };
+  const checks = [...past, ...line];
+  const ends = lineBars(state, bars).map((b) => (b.t + 1800) * 1000);
+  const points = ends.length ? ends.map((end) => checks.findLast(([t]) => t <= end)?.[1] ?? ACCOUNT_START) : checks.map(([, v]) => v);
+  return { value, change: round(value - base), changePct: round((value / base - 1) * 100), day, line: [ACCOUNT_START, ...points, value] };
 }
 
 /** Holding SPY since the test began, as prices for a small line. It starts and ends on the prices `standings` measures between. */
-export function spyLine(state, bars, prices = {}, points = 40) {
-  const since = bars.filter((b) => b.t * 1000 >= state.startedAt).map((b) => b.c);
-  if (!state.spy || !since.length) return null;
-  const step = Math.max(1, since.length / points);
-  const some = Array.from({ length: Math.min(points, since.length) }, (_, i) => since[Math.floor(i * step)]);
-  return [state.spy.start, ...some, prices.SPY?.last || state.spy.last];
+export function spyLine(state, bars, prices = {}) {
+  const closes = lineBars(state, bars).map((b) => b.c);
+  if (!state.spy || !closes.length) return null;
+  return [state.spy.start, ...closes, prices.SPY?.last || state.spy.last];
 }
 
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
