@@ -24,7 +24,7 @@ const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", {
 const dte = (t, today) => Math.round((Date.parse(t.expiry) - Date.parse(["closed", "void"].includes(t.status) ? t.day : today)) / 864e5);
 /** Who set an alert: a desk lead's mark, the scalper's, or yours. */
 export const AlertBy = ({ by }) => {
-  const name = !by ? "You" : by === "scalper" ? "Scalper" : PERSONAS[by]?.name || "A bot";
+  const name = !by ? "You" : PERSONAS[by]?.name || { scalper: "Scalper", swing: "Swing Trader" }[by] || "A bot";
   return (
     <span className="alert-by" title={by ? `Set by ${name}` : "Set by you"}>
       {PERSONAS[by] ? <LeadMark id={by} size={18} /> : <span className="bot-mark" aria-hidden="true">{by ? <Bot size={11} /> : <User size={11} />}</span>}

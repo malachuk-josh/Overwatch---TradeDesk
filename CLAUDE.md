@@ -187,7 +187,9 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - Bots can set price alerts for the owner (`api/_botAlerts.js`): at most two each, checked in code, and
   a bot's new ones replace its old ones. They live on the account; `src/botAlerts.js` joins them with the
   device's own alerts on each sync. An alert's `by` is the bot or lead that set it (none means you), and
-  `AlertBy` in `src/bots.jsx` draws the badge.
+  `AlertBy` in `src/bots.jsx` draws the badge. `standing` decides which still count: a bot's clear when its trade closes, or at
+  the closing bell if it has none. The swing trade's stop and target are armed by code when it opens (`swingAlerts`) and stay,
+  overnight too, until it closes. One that fired stays on the device until the owner clears it.
 - The owner can turn on push notifications per device (`api/_push.js`, `src/push.js`, `public/sw.js`). Each run
   announces trades that opened or closed since the last one, once each (`told` on the trade). The signing keys
   are generated and kept in Redis. `sw.js` must never get a fetch handler, or it could pin an old version.
