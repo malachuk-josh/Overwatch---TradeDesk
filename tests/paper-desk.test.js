@@ -410,7 +410,7 @@ describe("the paper desk", () => {
       const armed = async () => (await post("alerts")).data.alerts.filter((a) => a.by === "swing").map((a) => `${a.symbol} ${a.level} ${a.dir}`).sort();
       expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "NVDA 480 below", "NVDA 515 above", "SPY 490 below", "SPY 520 above"].sort());
       const row = async () => (await post("status")).data.rows.find((r) => r.id === "swing");
-      expect(await row()).toMatchObject({ open: 3, trades: 3, positions: [{ symbol: "SPY", pnl: -20, returnPct: -0.02 }, { symbol: "NVDA" }, { symbol: "ANT" }] });
+      expect(await row()).toMatchObject({ open: 3, trades: 3, positions: [{ symbol: "SPY", side: "long", pnl: -20, returnPct: -0.02 }, { symbol: "NVDA" }, { symbol: "ANT" }] });
 
       // The next day one comes off and its place is used. Only its own alerts go.
       overnight(); next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick(); next("2027-01-06T12:20:00-05:00", closeAt);

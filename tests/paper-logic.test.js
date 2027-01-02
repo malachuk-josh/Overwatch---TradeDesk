@@ -131,14 +131,15 @@ describe("results", () => {
   it("ranks bots, marks open trades and measures drawdown", () => {
     const state = emptyState(1);
     state.spy = { start: 100, last: 101 };
-    const c = (bot, pnl, r) => ({ bot, day: "d", status: "closed", pnl, r });
-    state.trades.push(c("jack", 100, 1), c("jack", -1001, -1), c("mike", 50, 0.5), { bot: "ptj", status: "open", contract: "C1", side: "short", entry: 2, qty: 3 });
+    const c = (bot, pnl, r, side) => ({ bot, day: "d", status: "closed", pnl, r, side });
+    state.trades.push(c("jack", 100, 1, "long"), c("jack", -1001, -1, "short"), c("mike", 50, 0.5, "long"), { bot: "ptj", status: "open", contract: "C1", side: "short", entry: 2, qty: 3 });
     const { spyPct, rows } = standings(state, { SPY: price, C1: { last: 2.1 } });
     expect(spyPct).toBe(0);
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
     expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 1, closed: 0, open: 1, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: 0, drawdownPct: 1 });
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: 0, drawdownPct: 1, lastSide: "short" }); // its last trade's bias
+    expect(rows.find((r) => r.id === "jesse").lastSide).toBeNull();
   });
 });
 

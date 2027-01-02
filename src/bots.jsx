@@ -1,6 +1,6 @@
 // The Lab's Bots tab: the paper desk's standings, today's decisions and trade list. Everything here is
 // read from /api/paper; the owner also gets pause, check now and start over.
-import React, { Fragment, useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Bot from "lucide-react/dist/esm/icons/bot.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import User from "lucide-react/dist/esm/icons/user-round.mjs";
@@ -228,31 +228,29 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start).</p>
         <div className="bots-scroll no-pull">
           <table className="bots-table">
-            <thead><tr><th>Bot</th><th>Symbol</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
+            <thead><tr><th>Bot</th><th>Symbol</th><th>Bias</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
             <tbody>
               {rows.map((r) => {
-                // One trade so far, still open: its line is the total. Otherwise each open trade gets a line under the total.
-                const open = r.positions || [], split = open.length > 0 && r.trades > 1;
-                return <Fragment key={r.id}>
-                <tr>
-                  <td><span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span></td>
-                  <td>{split ? <span className="bots-sum">Total</span> : open[0]?.symbol || "—"}</td>
-                  <td className={tone(r.pnl)}>{money(r.pnl)}</td>
-                  <td className={tone(r.returnPct)}>{pct(r.returnPct)}</td>
-                  <td>{r.trades}{r.open ? "*" : ""}</td>
-                  <td>{r.winRate == null ? "—" : `${r.winRate}%`}</td>
-                  <td>{r.avgR == null ? "—" : r.avgR.toFixed(2)}</td>
-                  <td>{r.drawdownPct ? `${r.drawdownPct.toFixed(1)}%` : "—"}</td>
-                </tr>
-                {split && open.map((p, i) => (
-                  <tr key={i} className="bots-pos"><td /><td>{p.symbol}</td>
-                    <td className={tone(p.pnl)}>{p.pnl == null ? "—" : money(p.pnl)}</td><td className={tone(p.returnPct)}>{p.returnPct == null ? "—" : pct(p.returnPct)}</td><td colSpan={4} /></tr>
-                ))}
-                {split && r.closed > 0 && (
-                  <tr className="bots-pos"><td /><td><span className="bots-sum">Closed</span></td>
-                    <td className={tone(r.pnl - r.openPnl)}>{money(r.pnl - r.openPnl)}</td><td className={tone(r.pnl - r.openPnl)}>{pct(((r.pnl - r.openPnl) / rules.bankroll) * 100)}</td><td colSpan={4} /></tr>
-                )}
-                </Fragment>;
+                // Each open trade gets its own line, the first beside the bot's name, and its closed trades share the last one. With nothing open, the bias is its last trade's.
+                const shut = r.pnl - (r.openPnl || 0), shutPct = (shut / rules.bankroll) * 100;
+                const lines = [...(r.positions || [])];
+                if (!lines.length) lines.push({ side: r.lastSide, pnl: r.pnl, returnPct: r.returnPct });
+                else if (r.closed) lines.push({ closed: true, pnl: shut, returnPct: shutPct });
+                return lines.map((p, i) => (
+                  <tr key={`${r.id}${i}`} className={i ? "bots-pos" : undefined}>
+                    <td>{i ? null : <span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span>}</td>
+                    <td>{p.closed ? <span className="bots-sum">Closed</span> : p.symbol || "—"}</td>
+                    <td className={p.side === "long" ? "up" : p.side ? "down" : ""}>{p.side === "long" ? "Long" : p.side ? "Short" : p.closed ? "" : "—"}</td>
+                    <td className={tone(p.pnl)}>{p.pnl == null ? "—" : money(p.pnl)}</td>
+                    <td className={tone(p.returnPct)}>{pct(p.returnPct)}</td>
+                    {i ? <td colSpan={4} /> : <>
+                      <td>{r.trades}{r.open ? "*" : ""}</td>
+                      <td>{r.winRate == null ? "—" : `${r.winRate}%`}</td>
+                      <td>{r.avgR == null ? "—" : r.avgR.toFixed(2)}</td>
+                      <td>{r.drawdownPct ? `${r.drawdownPct.toFixed(1)}%` : "—"}</td>
+                    </>}
+                  </tr>
+                ));
               })}
             </tbody>
           </table>
