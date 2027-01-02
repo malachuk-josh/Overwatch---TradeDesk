@@ -45,6 +45,13 @@ export const callPaper = async (op, getToken, extra = {}) => {
   return body.data;
 };
 
+/** A small line in the account's corner. Each one is drawn to its own scale. */
+const Spark = ({ line, ...rest }) => {
+  const low = Math.min(...line), span = Math.max(...line) - low;
+  const points = line.map((v, i) => `${((i / (line.length - 1)) * 116 + 2).toFixed(1)},${(span ? 26 - ((v - low) / span) * 24 : 14).toFixed(1)}`).join(" ");
+  return <svg viewBox="0 0 120 28" {...rest}><polyline points={points} /></svg>;
+};
+
 /** What the account is worth right now, with its latest session as a line. Green when it's up, red when it's down. */
 const AccountValue = ({ first, getToken }) => {
   const [acct, setAcct] = useState(first);
@@ -62,13 +69,11 @@ const AccountValue = ({ first, getToken }) => {
   }, []);
   if (!acct) return null;
   const { value, change, changePct, day, line } = acct;
-  const low = Math.min(...line), span = Math.max(...line) - low;
-  const points = line.map((v, i) => `${((i / (line.length - 1)) * 116 + 2).toFixed(1)},${(span ? 26 - ((v - low) / span) * 24 : 14).toFixed(1)}`).join(" ");
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   return (
     <div className={`bots-acct ${tone(change)}`} aria-label="Account balance">
       <b>${cash(value)}</b>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline points={points} /></svg>
+      <Spark line={line} aria-hidden="true" />
       <span>{change ? (change < 0 ? "−" : "+") : ""}${cash(Math.abs(change))} ({pct(changePct)}) {!day || day === today ? "today" : shortDay(day)}</span>
     </div>
   );
@@ -203,11 +208,14 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}
         {owner && missing.map((m) => <p key={m} className="bots-warn">{m}</p>)}
         {!owner && !setup.broker && <p className="bots-warn">The forward test hasn't started yet.</p>}
-        {owner && (
+        {(owner || data.spyLine) && (
           <div className="bots-ctl">
+            {owner && <>
             <button className="btn btn-sm" disabled={!!busy || !setup.broker} onClick={() => load("check")}><RefreshCw size={13} className={busy === "check" ? "spin" : ""} /> {busy === "check" ? "Checking…" : "Check now"}</button>
             <button className="btn btn-sm" disabled={!!busy} onClick={() => load(data.paused ? "resume" : "pause")}>{data.paused ? "Resume new trades" : "Pause new trades"}</button>
             <button className={`btn btn-sm ${sure ? "btn-danger" : "btn-ghost"}`} disabled={!!busy} onClick={reset}>{sure ? "Tap again to start over" : "Start over"}</button>
+            </>}
+            {data.spyLine && <span className={`bots-spy ${tone(data.spyPct)}`} title={`Just holding SPY: ${pct(data.spyPct)} since the start`}><Spark line={data.spyLine} role="img" aria-label={`Just holding SPY: ${pct(data.spyPct)} since the start`} /></span>}
           </div>
         )}
         {owner && <PushSwitch getToken={getToken} notify={notify} />}

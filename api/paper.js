@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts, standing, swingAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, spyLine, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -521,6 +521,17 @@ const tradeView = (t) => {
   return { id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt, ...orderTypes(t) };
 };
 
+// SPY's half-hour bars since the test began, asked for at most every five minutes. Without them the line is left out.
+let spyBars = { at: 0, since: 0, bars: [] };
+async function barsSince(account, startedAt) {
+  if (spyBars.since === startedAt && Date.now() - spyBars.at < 5 * 60_000) return spyBars.bars;
+  try {
+    const { SPY } = await broker.sessionBars(account, ["SPY"], Math.ceil((Date.now() - startedAt) / 86_400_000) + 1, btEt);
+    spyBars = { at: Date.now(), since: startedAt, bars: SPY };
+    return SPY;
+  } catch (error) { console.error("SPY line failed:", error?.message); return []; }
+}
+
 async function status(req, uid) {
   const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);
   return {
@@ -529,6 +540,7 @@ async function status(req, uid) {
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
     ...standings(state, prices),
+    spyLine: account && state.spy ? spyLine(state, await barsSince(account, state.startedAt), prices) : null,
     profitDays: profitDays(state, prices),
     today: Object.fromEntries(Object.entries(state.days[today] || {}).filter(([id]) => BOTS[id])),
     // A retired bot's trades stay in the record but aren't shown. An open trade is, however old it is.
