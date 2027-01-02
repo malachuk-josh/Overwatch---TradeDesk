@@ -132,7 +132,21 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
   const etDay = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const isCurrent = (t) => t.day === etDay || t.exitAt?.startsWith(etDay) || !["closed", "void"].includes(t.status);
   const current = trades.filter(isCurrent), earlier = trades.filter((t) => !isCurrent(t));
-  const tradeRow = (t) => (
+  const calls = Object.entries(today).filter(([, d]) => d.action);
+  const callOf = (id) => calls.find(([bot]) => bot === id)?.[1];
+  const decision = (d) => (
+    <>
+      <span className="chip">{CALL[d.action]}{d.refused ? " · NOT TAKEN" : ""}</span>
+      <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}
+      {d.views && (
+        <details className="bots-views">
+          <summary>What each lead said</summary>
+          {d.views.map((v) => <p key={v.id}><b>{nameOf(v.id)}</b> · {v.view}{v.view !== "neutral" && v.symbol ? ` ${v.symbol}` : ""}, conviction {v.conviction} of 5. {v.case}</p>)}
+        </details>
+      )}
+    </>
+  );
+  const tradeRow = (t, call) => (
     <div className="bots-row" key={t.id}>
       <Mark id={t.bot} kind={kindOf(t.bot)} />
       <div>
@@ -143,6 +157,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         {t.status === "submitting" && <p>Order sent {shortDay(t.day)}. Alpaca hasn't filled it yet.</p>}
         {t.status === "void" && <p>Order sent {shortDay(t.day)}, never filled.</p>}
         <p>Expires {shortDay(t.expiry)} · {t.symbol} stop {t.stop.toFixed(2)}, target {t.target.toFixed(2)}{t.status === "closed" ? ` · ${HOW[t.how] || "closed"}` : ""}{t.note ? ` · ${t.note}` : ""}</p>
+        {call && <div className="bots-call">Today's call {decision(call)}</div>}
       </div>
     </div>
   );
@@ -224,30 +239,23 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
 
       <section className="card bots-pad">
         <h3>Today's decisions / Open trades</h3>
-        {!current.length && <p>No trades yet today.</p>}
-        {current.map(tradeRow)}
+        <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results. For the Desk Swing Trader all five leads give a view, then Jack decides. It can hold a trade for up to two weeks.</p>
+        {!calls.length && <p>No decisions yet today. The desk leads decide between 10 AM and noon ET on trading days; the swing trade is decided after them, and the scalper trades when its setup appears.</p>}
+        {/* A bot's call sits under its newest trade here, or on its own row when it has none. */}
+        {current.map((t, i) => tradeRow(t, current.findIndex((x) => x.bot === t.bot) === i && callOf(t.bot)))}
+        {calls.filter(([id]) => !current.some((t) => t.bot === id)).map(([id, d]) => (
+          <div className="bots-row" key={id}><Mark id={id} kind={kindOf(id)} /><div><b>{nameOf(id)}</b> {decision(d)}</div></div>
+        ))}
       </section>
 
       <PnlCalendar days={data.profitDays || {}} rows={rows} today={etDay} theme={theme} row={dayRow} load={async (day) => (await callPaper("day", getToken, { day })).trades} />
 
-      <section className="card bots-pad">
-        <h3>Today's decisions</h3>
-        <p className="bots-foot">Each desk lead studies its own past trades before it decides. It never sees the other bots' results. For the Desk Swing Trader all five leads give a view, then Jack decides. It can hold a trade for up to two weeks.</p>
-        {Object.entries(today).filter(([, d]) => d.action).length === 0 && <p>None yet. The desk leads decide between 10 AM and noon ET on trading days; the swing trade is decided after them, and the scalper trades when its setup appears.</p>}
-        {Object.entries(today).filter(([, d]) => d.action).map(([id, d]) => (
-          <div className="bots-row" key={id}>
-            <Mark id={id} kind={kindOf(id)} />
-            <div><b>{nameOf(id)}</b> <span className="chip">{CALL[d.action]}{d.refused ? " · NOT TAKEN" : ""}</span>
-              <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}
-              {d.views && (
-                <details className="bots-views">
-                  <summary>What each lead said</summary>
-                  {d.views.map((v) => <p key={v.id}><b>{nameOf(v.id)}</b> · {v.view}{v.view !== "neutral" && v.symbol ? ` ${v.symbol}` : ""}, conviction {v.conviction} of 5. {v.case}</p>)}
-                </details>
-              )}</div>
-          </div>
-        ))}
-      </section>
+      {earlier.length > 0 && (
+        <section className="card bots-pad">
+          <h3>Earlier trades</h3>
+          {earlier.map((t) => tradeRow(t))}
+        </section>
+      )}
 
       <section className="card bots-pad">
         <h3>Notebooks</h3>
@@ -263,13 +271,6 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
           </div>
         ))}
       </section>
-
-      {earlier.length > 0 && (
-        <section className="card bots-pad">
-          <h3>Earlier trades</h3>
-          {earlier.map(tradeRow)}
-        </section>
-      )}
 
       {owner && notes.length > 0 && (
         <section className="card bots-pad">
