@@ -61,6 +61,9 @@ thesis, switch theme, hand off to another lead). The server checks every call ag
 section of the snapshot the app sends with each turn and streams accepted ones as `action` events;
 `talkActionsRef` in `App.jsx` carries them out. A new tool needs both halves.
 
+The panel's expand button (`big` in `DeskTalk.jsx`) fills the height of the screen and puts the settings away. The transcript follows the newest line only
+while you're at the bottom (`atEnd`), so a reply never pulls you away from something you scrolled up to read.
+
 The leads can also read the app: `api/_deskReads.js` gives them the forward test, the live feeds, the
 Library, letters, algorithm signals and saved settings, from the same records the screens use. It is read-only and
 runs on the server. When a screen gains data worth asking about, add it there. The snapshot stays small.
