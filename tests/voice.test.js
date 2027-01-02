@@ -209,6 +209,14 @@ describe("voice desk chat", () => {
     expect(voice.gettingToKnow([{ role: "assistant", text: "Want me to get to know me?" }, { role: "user", text: "How's the tape?" }])).toBe(false);
   });
 
+  it("marks the first message, so a hello gets a short greeting, and never a hand-off or a later turn", () => {
+    const first = voice.latestUserContent({ text: "hey Jack", opening: true });
+    expect(first).toContain("This opens the conversation");
+    expect(first.endsWith("hey Jack")).toBe(true);
+    expect(voice.latestUserContent({ text: "and bonds?", opening: false })).not.toContain("This opens the conversation");
+    expect(voice.latestUserContent({ text: "", handoff: "jack", opening: true })).not.toContain("This opens the conversation");
+  });
+
   it("carries an interruption note so the lead knows what you didn't hear", () => {
     const content = voice.latestUserContent({ text: "wait, what about bonds?", interruptedAfter: "The tape is heavy." });
     expect(content).toMatch(/interrupted your last reply after hearing: "The tape is heavy\."/);
@@ -247,6 +255,7 @@ describe("history and context limits", () => {
 
   it("unknown desk leads fall back to Jack", () => {
     expect(voice.leadSystemPrompt("someone-else")).toContain("You are Jack");
+    for (const lead of voice.DESK_LEADS) expect(voice.leadSystemPrompt(lead)).toContain("not a request for a market rundown");
   });
 });
 
