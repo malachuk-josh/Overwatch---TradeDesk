@@ -138,8 +138,13 @@ describe("results", () => {
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
     expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 1, closed: 0, open: 1, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: 0, drawdownPct: 1, lastSide: "short" }); // its last trade's bias
-    expect(rows.find((r) => r.id === "jesse").lastSide).toBeNull();
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: 0, drawdownPct: 1, lastBias: "short" }); // no decision on record, so its last trade's
+    const bias = (id) => standings(state, {}).rows.find((r) => r.id === id).lastBias;
+    expect(bias("jesse")).toBeNull();
+    state.days = { "2027-01-04": { jack: { action: "long" }, mike: { action: "pass" }, jesse: { action: "pass" } }, "2027-01-05": { jack: { action: "pass" }, mike: { action: "short", refused: "x" }, jesse: { tries: 1 } } };
+    expect([bias("jack"), bias("mike"), bias("jesse")]).toEqual(["pass", "short", "pass"]);
+    state.days["2027-01-05"].mike = { action: "hold" };
+    expect(bias("mike")).toBe("long"); // holding isn't a direction, so it's the last trade's
   });
 });
 

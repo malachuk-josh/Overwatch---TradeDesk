@@ -371,6 +371,13 @@ export function spyLine(state, bars, prices = {}) {
 }
 
 /** The scoreboard. `prices` holds SPY and the open contracts, to value open trades. */
+/** A bot's bias with nothing open: its latest decision (long, short or pass), or its last trade's side if that doesn't say. */
+function lastBias(state, bot, closed) {
+  const day = Object.keys(state.days).sort().reverse().find((d) => state.days[d][bot]?.action);
+  const last = day && state.days[day][bot].action;
+  return ["long", "short", "pass"].includes(last) ? last : closed.at(-1)?.side || null;
+}
+
 export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;
   const rows = Object.entries(BOTS).map(([id, bot]) => {
@@ -385,7 +392,7 @@ export function standings(state, prices = {}) {
     const rs = closed.map((t) => t.r).filter(Number.isFinite);
     return {
       id, name: bot.name, kind: bot.kind, trades: closed.length + open.length, closed: closed.length, open: open.length,
-      positions, lastSide: closed.at(-1)?.side || null, // its bias when nothing is open
+      positions, lastBias: lastBias(state, id, closed),
       pnl: round(equity - RULES.bankroll + openPnl), openPnl,
       returnPct: round(((equity + openPnl) / RULES.bankroll - 1) * 100),
       winRate: closed.length ? Math.round((wins / closed.length) * 100) : null,

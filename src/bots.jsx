@@ -231,16 +231,16 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
             <thead><tr><th>Bot</th><th>Symbol</th><th>Bias</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
             <tbody>
               {rows.map((r) => {
-                // Each open trade gets its own line, the first beside the bot's name, and its closed trades share the last one. With nothing open, the bias is its last trade's.
+                // Each open trade gets its own line, the first beside the bot's name, and its closed trades share the last one. With nothing open, the bias is its latest decision.
                 const shut = r.pnl - (r.openPnl || 0), shutPct = (shut / rules.bankroll) * 100;
                 const lines = [...(r.positions || [])];
-                if (!lines.length) lines.push({ side: r.lastSide, pnl: r.pnl, returnPct: r.returnPct });
+                if (!lines.length) lines.push({ side: r.lastBias, pnl: r.pnl, returnPct: r.returnPct });
                 else if (r.closed) lines.push({ closed: true, pnl: shut, returnPct: shutPct });
                 return lines.map((p, i) => (
                   <tr key={`${r.id}${i}`} className={i ? "bots-pos" : undefined}>
                     <td>{i ? null : <span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span>}</td>
                     <td>{p.closed ? <span className="bots-sum">Closed</span> : p.symbol || "—"}</td>
-                    <td>{p.side ? <span className={`bias-pill ${p.side}`}>{p.side === "long" ? "Long" : "Short"}</span> : p.closed ? "" : "—"}</td>
+                    <td>{p.side ? <span className={`bias-pill ${p.side}`}>{{ long: "Long", short: "Short", pass: "Pass" }[p.side]}</span> : p.closed ? "" : "—"}</td>
                     <td className={tone(p.pnl)}>{p.pnl == null ? "—" : money(p.pnl)}</td>
                     <td className={tone(p.returnPct)}>{pct(p.returnPct)}</td>
                     {i ? <td colSpan={4} /> : <>

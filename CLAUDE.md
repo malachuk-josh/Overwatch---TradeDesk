@@ -191,7 +191,7 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   Option orders last one day, so `protect` rests a new stop each morning. Starting over (`startOver`) keeps its open trade, but only what it
   makes from then on counts (`before`), so the balance, both lines, the calendar and the SPY comparison all start fresh at that moment.
 - The Performance card gives each open trade its own line with its symbol, bias (long or short), profit and return (`positions` from `standings`), the
-  first beside the bot's name, then one line for closed trades. A bot with nothing open shows its last trade's bias (`lastSide`). The owner doesn't want a total line. Bots are still ranked by total profit, and every return is against the bot's own $100,000.
+  first beside the bot's name, then one line for closed trades. A bot with nothing open shows its latest decision, long, short or pass (`lastBias`). The owner doesn't want a total line. Bots are still ranked by total profit, and every return is against the bot's own $100,000.
 - The account balance at the top right of the Bots tab is our own record, not Alpaca's: `ACCOUNT_START` plus the same trades the P&L
   calendar counts (closed ones, and open ones at live prices; retired bots left out) (`balanceNow`, `op: "account"`, asked every 10 seconds in market hours). Each check writes it
   down (`recordBalance`); that draws the line, which runs from $1,000,000 at the start of the test, and a session's change runs from the last one's closing balance. Alpaca's history endpoint
