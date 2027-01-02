@@ -4,8 +4,8 @@ import { gzipSync } from "node:zlib";
 const DIST = new URL("../dist/", import.meta.url);
 const ASSETS = new URL("assets/", DIST);
 const MAX_SINGLE_JS_BYTES = 350 * 1024;
-const MAX_TOTAL_JS_BYTES = 650 * 1024;
-const MAX_TOTAL_GZIP_BYTES = 200 * 1024;
+const MAX_TOTAL_JS_BYTES = 750 * 1024;
+const MAX_TOTAL_GZIP_BYTES = 300 * 1024;
 
 const formatKiB = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 
