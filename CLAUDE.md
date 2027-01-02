@@ -290,3 +290,10 @@ npm install
 npm run dev       # Vite dev server
 npm run build     # Production build
 ```
+
+### App size
+
+`npm run check` builds the app and fails if its JavaScript passes 300 KiB compressed or 750 KiB uncompressed in total, or 350 KiB uncompressed in
+any one file (`scripts/check-bundle.mjs`). The owner raised the totals from 200 and 650 on 2 January 2027, when the app measured 199.9 and 640.9
+and felt fast. The extra room is so that good changes aren't held up, not space to fill: keep the app lean. If the owner ever says the app feels slow, look at its size first;
+loading heavy pages such as the Lab only when they're opened is the first thing to try.
