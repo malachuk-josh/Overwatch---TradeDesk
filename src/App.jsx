@@ -82,7 +82,7 @@ import { NO_PULL, PULL_TRIGGER, pullDistance } from "./pullRefresh.js";
 import { rememberThesisRun, interruptedThesisRun, waitForThesisRun, keepUnsaved } from "./thesisRun.js";
 import "./styles.css";
 import { THEMES, DEFAULT_THEME, isTheme, savedTheme, saveTheme, themeClass } from "./theme.js";
-import { closeMinute, futuresOpen, marketSession } from "./marketHours.js";
+import { closeMinute, dayName, futuresOpen, marketSession } from "./marketHours.js";
 import { PHONE_MAX, SPLIT_MIN, TAB_IDS, defaultSplit, opensRight, placeOf, saveSplit, savedSplit, shownTab, startLayout, subKey, tabsFor, viewOn } from "./layout.js";
 import { pointedRight, scrollPage, sectionsOn } from "./pageScroll.js";
 
@@ -612,6 +612,8 @@ const stampNow = () =>
 // Sortable ET calendar-date key (YYYY-MM-DD) for same-day / past-day comparisons.
 const etDateKey = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
+const eventDay = (date) => (date ? `${dayName(date, etDateKey())} · ${calendarDateLabel(date)}` : "—");
+
 // Minutes-since-ET-midnight (0–1439) for a given instant. Used to decide whether the 4:00pm ET
 // cash close (960) has passed — thesis outcomes are graded at the closing bell, not the next open.
 const etMinutesOfDay = (d = new Date()) => {
@@ -1068,9 +1070,7 @@ const condensePoints = (p) => {
     : "";
   const calendarRows = p.calendarGroups
     ? [
-      ...(p.calendarGroups.today || []).map((c) => `Today ${c.time} ${c.event} (${c.importance}${c.source ? `, ${c.source}` : ""})${c.note ? ` — ${c.note}` : ""}`),
-      ...(p.calendarGroups.tomorrow || []).map((c) => `Tomorrow ${c.time} ${c.event} (${c.importance}${c.source ? `, ${c.source}` : ""})${c.note ? ` — ${c.note}` : ""}`),
-      ...(p.calendarGroups.upcoming || []).map((c) => `This week ${c.time} ${c.event} (${c.importance}${c.source ? `, ${c.source}` : ""})${c.note ? ` — ${c.note}` : ""}`),
+      ...["today", "tomorrow", "upcoming"].flatMap((g) => p.calendarGroups[g] || []).map((c) => `${eventDay(c.date)} ${c.time} ${c.event} (${c.importance}${c.source ? `, ${c.source}` : ""})${c.note ? ` — ${c.note}` : ""}`),
     ]
     : (p.calendar || []).map((c) => `${c.time} ${c.event} (${c.importance}${c.source ? `, ${c.source}` : ""})${c.note ? ` — ${c.note}` : ""}`);
   const pos = typeof p.positioning === "string"
@@ -3458,8 +3458,8 @@ const CalendarTab = ({ points, onRefresh, inSplit = false, lightMode = false }) 
             </p>
           </div>
           <div className="calendar-summary">
-            <div className="calendar-summary-tile"><b>{groups.today?.length || 0}</b><span>Today</span></div>
-            <div className="calendar-summary-tile"><b>{groups.tomorrow?.length || 0}</b><span>Tomorrow</span></div>
+            <div className="calendar-summary-tile"><b>{groups.today?.length || 0}</b><span>{eventDay(data?.calendarRange?.today).split(" ")[0]}</span></div>
+            <div className="calendar-summary-tile"><b>{groups.tomorrow?.length || 0}</b><span>{eventDay(data?.calendarRange?.tomorrow).split(" ")[0]}</span></div>
             <div className="calendar-summary-tile"><b>{highImpact}</b><span>High impact</span></div>
           </div>
         </div>
@@ -3505,10 +3505,10 @@ const CalendarTab = ({ points, onRefresh, inSplit = false, lightMode = false }) 
             {/* The Card's own title already reads "Major Upcoming" — suppress the duplicate inner header. */}
             <CalendarGroup label="Major Upcoming" showTitle={false} items={groups.upcoming || []} empty="No additional major market releases found this week." mode="date" />
           </Card>
-          <Card icon={CalendarDays} title="On deck" sub="Today & tomorrow · U.S. releases">
-            <CalendarGroup label={`Today · ${calendarDateLabel(data?.calendarRange?.today) || "—"}`} items={groups.today || []} empty="No U.S. releases today." />
+          <Card icon={CalendarDays} title="On deck" sub="U.S. releases">
+            <CalendarGroup label={eventDay(data?.calendarRange?.today)} items={groups.today || []} empty="No U.S. releases." />
             <div style={{ height: 10 }} />
-            <CalendarGroup label={`Tomorrow · ${calendarDateLabel(data?.calendarRange?.tomorrow) || "—"}`} items={groups.tomorrow || []} empty="No U.S. releases tomorrow." />
+            <CalendarGroup label={eventDay(data?.calendarRange?.tomorrow)} items={groups.tomorrow || []} empty="No U.S. releases." />
           </Card>
         </div>
       </div>
@@ -8033,7 +8033,7 @@ export default function Overwatch() {
       sectors: (market.data?.sectors || []).slice(0, 11).map((x) => ({ n: x.name, chg: num(x.changePct) })),
       fearGreed: Number.isFinite(Number(fg?.score)) ? { score: num(fg.score, 0), rating: fg.rating || "" } : null,
       vix: vix ? { spot: num(vix.spot ?? vix.price, 1), structure: vix.structure || "", premium: vix.premiumLabel || "" } : null,
-      calendarToday: (points.data?.calendarGroups?.today || []).slice(0, 8).map((c) => ({ time: c.time, event: c.event, importance: c.importance })),
+      calendar: (points.data?.calendarGroups?.today || []).slice(0, 8).map((c) => ({ day: eventDay(c.date), time: c.time, event: c.event, importance: c.importance })),
       wireBrief: String(news.data?.brief || news.data?.mood || "").slice(0, 600),
       headlines: (news.data?.headlines || []).slice(0, 8).map((h) => ({ title: h.title, tone: h.sentiment, source: h.source, ago: h.timeAgo })),
       thesis: t ? {

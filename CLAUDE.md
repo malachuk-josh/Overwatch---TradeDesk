@@ -131,6 +131,8 @@ Prices refresh every couple of minutes on every page, because alerts are checked
 Pulse or Today is on screen, on either side of split view. Every armed alert's symbol is priced (`alertSymbols` in `src/botAlerts.js`)
 but kept off the board, and an alert armed before its first price has no direction until one arrives (`alertSide`).
 Calls are graded at the day's real closing bell (`closeMinute` in `src/marketHours.js`).
+The calendar's `today` and `tomorrow` groups are the next two weekdays, so name a day with `dayName`, never by its group. Weekly levels move
+to the new week once its last session has closed (`weekClosed` in `api/desk.js`).
 
 ### Instruments
 

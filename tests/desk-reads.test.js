@@ -34,7 +34,7 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
 }));
 
 const { emptyState, BOTS } = await import("../api/_paperLogic.js");
-const { READ_TOOLS, paperSection, runRead, scoreboard } = await import("../api/_deskReads.js");
+const { READ_TOOLS, eventsByDay, paperSection, runRead, scoreboard } = await import("../api/_deskReads.js");
 const { default: paper } = await import("../api/paper.js");
 const voice = await import("../api/voice.js");
 
@@ -82,6 +82,12 @@ describe("the leads read the paper desk", () => {
     expect(data.closedToday).toEqual([expect.objectContaining({ bot: "Cousin Mike", profit: -1000, ended: "hit the plan's stop" })]);
     expect(data.profitByDay).toEqual({ [day]: { "Cousin Mike": -1000, Jack: 1000 } });
     expect(data.decisionsToday.map((d) => d.bot)).toEqual(["Jack", "Professor Lou", "Desk Swing Trader"]);
+  });
+
+  it("never calls Monday's events today's at the weekend", () => {
+    const groups = { today: [{ date: "2027-01-04", event: "ISM" }], tomorrow: [{ date: "2027-01-05", event: "JOLTS" }], recent: [{ event: "CPI" }] };
+    expect(Object.keys(eventsByDay(groups, "2027-01-02").ahead)).toEqual(["Monday 2027-01-04", "Tuesday 2027-01-05"]);
+    expect(Object.keys(eventsByDay(groups, "2027-01-04").ahead)).toEqual(["Today 2027-01-04", "Tomorrow 2027-01-05"]);
   });
 
   it("gives ten days of everyone's decisions, the older ones without reasons", async () => {
