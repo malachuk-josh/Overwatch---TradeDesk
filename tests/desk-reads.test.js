@@ -35,6 +35,8 @@ vi.mock("../api/desk.js", async (importOriginal) => ({
 
 const { emptyState, BOTS } = await import("../api/_paperLogic.js");
 const { READ_TOOLS, eventsByDay, paperSection, runRead, scoreboard } = await import("../api/_deskReads.js");
+const { CARD_HELP } = await import("../src/cardHelp.js");
+const { buildInternals, internalsMath } = await import("../api/desk.js");
 const { default: paper } = await import("../api/paper.js");
 const voice = await import("../api/voice.js");
 
@@ -69,6 +71,26 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => { owner = true; delete process.env.ARCHIVE_ADMIN_USER_ID; delete process.env.ANTHROPIC_API_KEY; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("the leads explain the cards", () => {
+  it("says what VIX EQ is, and its sum matches the number on the card", async () => {
+    for (const [structure, add] of [["contango", 2], ["flat", 4], ["backwardation", 6]]) {
+      const vix3m = { contango: 19.8, flat: 17.7, backwardation: 15 }[structure];
+      const { volDetail } = buildInternals({ vix: { price: 17.69 }, termStructure: { vix3m }, realizedVol: 20.6 });
+      expect(volDetail.structure).toBe(structure);
+      expect(volDetail.vixEq).toBeCloseTo(20.6 + add + 1.4, 5);
+      expect(internalsMath(volDetail).vixEqNow).toContain(`20.6 realized + ${add} for ${structure} + 1.4 = ${volDetail.vixEq}. VIX minus EQ is ${volDetail.premium}`);
+    }
+    expect(internalsMath(undefined).vixEqNow).toBe("not available");
+    const { data } = await read("read_market", { section: "internals" });
+    expect(data.howWorkedOut.vixEq).toContain("20-day realized volatility");
+  });
+  it("reads the same words as the cards' info icons", async () => {
+    const { data } = await read("read_market", { section: "cards" });
+    expect(data.map((c) => c.text)).toEqual(Object.values(CARD_HELP));
+    expect(data.find((c) => c.card === "Volatility regime").text).toContain("VIX EQ (the dashed needle)");
+  });
+});
 
 describe("the leads read the paper desk", () => {
   it("gives the same standings the Bots tab shows, with live positions", async () => {
