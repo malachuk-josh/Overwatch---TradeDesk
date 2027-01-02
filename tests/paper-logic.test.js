@@ -124,6 +124,7 @@ describe("results", () => {
     expect([line[0], line[1], line.at(-1), line.length]).toEqual([100, 10, 99, 42]); // the bars before the start are left out
     expect(spyLine(state, bars, { SPY: { last: 101 } }).at(-1)).toBe(101);
     expect(spyLine(state, bars.slice(0, 12), {})).toEqual([100, 10, 11, 99]);
+    expect(spyLine(state, bars.slice(0, 5), {})).toEqual([100, 99]); // just started: no bar of its own yet
     expect(spyLine(state, [], {})).toBeNull();
     expect(spyLine({ ...state, spy: null }, bars, {})).toBeNull();
   });

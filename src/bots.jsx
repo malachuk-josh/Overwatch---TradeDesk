@@ -61,7 +61,7 @@ const AccountValue = ({ first, getToken }) => {
     const id = setInterval(async () => {
       if (asking || document.visibilityState !== "visible" || Date.now() - last < (marketSession().tone === "live" ? 9_500 : 59_500)) return;
       asking = true; last = Date.now();
-      try { const next = (await callPaper("account", getToken)).account; if (next) setAcct(next); } catch { /* keep the last value */ }
+      try { const next = (await callPaper("account", getToken)).account; if (next) setAcct((was) => (next.since < was?.since ? was : next)); /* a late answer from before starting over */ } catch { /* keep the last value */ }
       asking = false;
     }, 2_000);
     return () => clearInterval(id);

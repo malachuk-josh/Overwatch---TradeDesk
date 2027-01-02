@@ -46,7 +46,9 @@ export const isOpen = (t) => ["submitting", "open", "closing"].includes(t.status
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 const closedOf = (state, bot) => state.trades.filter((t) => t.status === "closed" && (!bot || t.bot === bot));
-export const equityOf = (state, bot) => RULES.bankroll + closedOf(state, bot).reduce((s, t) => s + t.pnl, 0);
+/** What a closed trade made for this record: one carried over from before a restart counts only from then. */
+const earned = (t) => round(t.pnl - (t.before || 0));
+export const equityOf = (state, bot) => RULES.bankroll + closedOf(state, bot).reduce((s, t) => s + earned(t), 0);
 /** The day a trade closed. Market hours fall on the same date in New York and UTC. */
 export const closeDay = (t) => (t.exitAt || t.day).slice(0, 10);
 export const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
@@ -217,6 +219,15 @@ const isHeld = (t) => ["open", "closing"].includes(t.status);
 /** An open trade's profit so far, at the last price we knew when there's no price now. */
 const heldProfit = (t, prices) => openProfit(t, prices) ?? openProfit(t, { [t.contract]: { last: t.mark } });
 
+/**
+ * A new record that starts now. An open swing trade carries over, and `before` is what it had already made, so
+ * everything starts from zero. `spy` is SPY's price now, which the comparison with holding it is measured from.
+ */
+export function startOver(state, prices, spy, day, now = Date.now()) {
+  const trades = state.trades.filter(isOpen).map(({ dayEnd, ...t }) => ({ ...t, since: day, before: heldProfit(t, prices) ?? 0 }));
+  return { ...emptyState(now), trades, spy: spy > 0 ? { start: spy, last: spy } : null };
+}
+
 /** What the one account behind all the bots started with. */
 export const ACCOUNT_START = 1_000_000;
 
@@ -226,8 +237,8 @@ const shownTrades = (state) => ({ ...state, trades: state.trades.filter((t) => B
 /** Every closed trade plus what's open at its latest known price. */
 function bookValue(all, prices = {}) {
   const state = shownTrades(all);
-  const openPnl = state.trades.filter(isHeld).reduce((s, t) => s + (heldProfit(t, prices) ?? 0), 0);
-  return round(ACCOUNT_START + closedOf(state).reduce((s, t) => s + t.pnl, 0) + openPnl);
+  const openPnl = state.trades.filter(isHeld).reduce((s, t) => s + (heldProfit(t, prices) ?? t.before ?? 0) - (t.before || 0), 0);
+  return round(ACCOUNT_START + closedOf(state).reduce((s, t) => s + earned(t), 0) + openPnl);
 }
 
 /** The last session as its closed trades tell it, for a record that has no balance written down yet. */
@@ -236,9 +247,9 @@ function sessionFromTrades(all) {
   const closed = closedOf(state).filter((t) => t.exitAt).sort((a, b) => (a.exitAt < b.exitAt ? -1 : 1));
   if (!closed.length) return null;
   const day = closeDay(closed.at(-1));
-  let v = ACCOUNT_START + closedOf(state).filter((t) => closeDay(t) < day).reduce((s, t) => s + t.pnl, 0);
+  let v = ACCOUNT_START + closedOf(state).filter((t) => closeDay(t) < day).reduce((s, t) => s + earned(t), 0);
   const base = round(v);
-  return { day, base, line: closed.filter((t) => closeDay(t) === day).map((t) => { v += t.pnl; return [Date.parse(t.exitAt), round(v)]; }) };
+  return { day, base, line: closed.filter((t) => closeDay(t) === day).map((t) => { v += earned(t); return [Date.parse(t.exitAt), round(v)]; }) };
 }
 
 /**
@@ -276,12 +287,12 @@ export function recordBalance(state, prices, day, now, marketOpen) {
 function tradeDays(t, session, prices) {
   const closed = t.status === "closed";
   if (!closed && !isHeld(t)) return [];
-  const last = closed ? closeDay(t) : session > t.day ? session : t.day;
+  const last = closed ? closeDay(t) : [session, t.since || t.day].sort().at(-1);
   const marks = Object.entries(t.dayEnd || {}).filter(([d]) => d < last).sort(([a], [b]) => (a < b ? -1 : 1));
   const now = closed ? t.pnl : heldProfit(t, prices);
   // With no price at all, the last day hasn't moved from the one before.
-  const steps = [...marks, [last, now ?? marks.at(-1)?.[1] ?? 0]];
-  return steps.map(([day, profit], i) => ({ day, pnl: round(profit - (steps[i - 1]?.[1] ?? 0)), closed: closed && i === steps.length - 1 }));
+  const steps = [...marks, [last, now ?? marks.at(-1)?.[1] ?? t.before ?? 0]];
+  return steps.map(([day, profit], i) => ({ day, pnl: round(profit - (steps[i - 1]?.[1] ?? t.before ?? 0)), closed: closed && i === steps.length - 1 }));
 }
 const lastSession = (state) => (state.balance || sessionFromTrades(state))?.day || "";
 
@@ -331,7 +342,7 @@ export function balanceNow(state, prices, bars = []) {
 /** Holding SPY since the test began, as prices for a small line. It starts and ends on the prices `standings` measures between. */
 export function spyLine(state, bars, prices = {}) {
   const closes = lineBars(state, bars).map((b) => b.c);
-  if (!state.spy || !closes.length) return null;
+  if (!state.spy || !bars.length) return null; // no bars at all means they couldn't be read
   return [state.spy.start, ...closes, prices.SPY?.last || state.spy.last];
 }
 
@@ -341,9 +352,10 @@ export function standings(state, prices = {}) {
   const rows = Object.entries(BOTS).map(([id, bot]) => {
     const closed = closedOf(state, id);
     const open = state.trades.find((t) => t.bot === id && ["open", "closing"].includes(t.status));
-    const openPnl = (open && openProfit(open, prices)) || 0;
+    const openProfitNow = open && openProfit(open, prices);
+    const openPnl = openProfitNow == null ? 0 : round(openProfitNow - (open.before || 0));
     let equity = RULES.bankroll, peak = equity, drawdown = 0;
-    for (const t of closed) { equity += t.pnl; peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
+    for (const t of closed) { equity += earned(t); peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
     const wins = closed.filter((t) => t.pnl > 0).length;
     const rs = closed.map((t) => t.r).filter(Number.isFinite);
     return {

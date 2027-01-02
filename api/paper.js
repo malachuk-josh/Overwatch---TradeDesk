@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts, standing, swingAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, spyLine, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, spyLine, standings, startOver, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -502,11 +502,14 @@ async function barsSince(account, startedAt) {
   if (spyBars.since === startedAt && Date.now() - spyBars.at < 5 * 60_000) return spyBars.bars;
   let bars = spyBars.since === startedAt ? spyBars.bars : [];
   try {
-    bars = (await broker.sessionBars(account, ["SPY"], Math.ceil((Date.now() - startedAt) / 86_400_000) + 1, btEt)).SPY;
+    bars = (await broker.sessionBars(account, ["SPY"], Math.ceil((Date.now() - startedAt) / 86_400_000) + 5, btEt)).SPY;
   } catch (error) { console.error("SPY line failed:", error?.message); }
   spyBars = { at: Date.now(), since: startedAt, bars };
   return bars;
 }
+
+/** The account's balance and line, and which record it belongs to. */
+const worthOf = (state, prices, bars) => ({ ...balanceNow(state, prices, bars), since: state.startedAt });
 
 // Every open screen asks for the balance every few seconds, so an answer is shared for a moment.
 let seenState = { at: 0 }, seenBalance = { at: 0 };
@@ -516,7 +519,7 @@ function balance() {
     if (!(now - seenState.at < 30_000)) seenState = { at: now, data: loadState() };
     seenBalance = { at: now, data: seenState.data.then(async (state) => {
       const account = broker.account();
-      return balanceNow(state, ...await Promise.all([pricesFor(account, holding(state)), barsSince(account, state.startedAt)]));
+      return worthOf(state, ...await Promise.all([pricesFor(account, holding(state)), barsSince(account, state.startedAt)]));
     }) };
     seenBalance.data.catch(() => { seenState = { at: 0 }; seenBalance = { at: 0 }; });
   }
@@ -541,7 +544,7 @@ async function status(req, uid) {
   const { account, state, prices, today, owner } = await paperFacts(req, uid);
   const bars = await barsSince(account, state.startedAt);
   return {
-    owner, account: balanceNow(state, prices, bars),
+    owner, account: worthOf(state, prices, bars),
     setup: { broker: Boolean(account), options: !(state.broker?.optionsLevel < 2), schedule: Boolean(process.env.CRON_SECRET), ai: Boolean(process.env.ANTHROPIC_API_KEY), ...(owner ? broker.keyNames() : {}) },
     paused: state.paused, checkedAt: state.checkedAt, startedAt: state.startedAt, error: state.error || null, broker: state.broker || null,
     rules: { bankroll: RULES.bankroll, riskPct: RULES.riskPct },
@@ -624,7 +627,10 @@ export default async function handler(req, res) {
           const open = state.trades.filter(isOpen);
           if (open.some((t) => !t.swing)) return "open";
           await redisCmd(["SET", `overwatch:paper:past:${state.startedAt}`, JSON.stringify(state)]);
-          await saveState({ ...emptyState(), trades: open }); // a swing trade can be open for days, so it carries over
+          const account = broker.account();
+          const [prices, live, bars] = await Promise.all([pricesFor(account, open), account ? broker.livePrices(account, ["SPY"]).catch(() => ({})) : {}, barsSince(account, state.startedAt)]);
+          await saveState(startOver(state, prices, live.SPY?.last || bars.at(-1)?.c, btEt(Date.now() / 1000).day));
+          seenState = { at: 0 }; seenBalance = { at: 0 };
           return "ok";
         });
         if (done !== "ok") return json(res, 409, { error: done === "open" ? "Trades are still open. Pause and wait for them to close first." : "A check is running. Try again in a minute." });
