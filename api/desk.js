@@ -1239,6 +1239,8 @@ const FINNHUB_RT_SYMBOLS = new Set([
   "SPCX",
   // Anthropic Class A common stock, Nasdaq Global Select (ANT), listed November 19, 2026.
   "ANT",
+  // The rest of the Desk Swing Trader's stocks (src/swingStocks.js).
+  "NFLX", "ORCL", "MSTR", "HOOD",
   // Healthcare basket — US-listed common stock and ADRs, covered by Finnhub's free /quote.
   "UNH", "MRK", "GSK", "HCA", "UHS", "MCK", "CAH", "DGX", "TMO", "MDT", "SYK", "ISRG", "WELL", "VTR", "VEEV", "DOCS", "TEM",
   // Fintech/payments basket — all US-listed equities + one leveraged ETF, covered by Finnhub's free /quote.

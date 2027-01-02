@@ -182,8 +182,11 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
   paper trading section (`api/_paperRecap.js`). The scheduled writers paste its `html` in unchanged.
 - State is saved before each order and orders carry our own id, so a run that dies is resumed, never
   repeated. Trades are flat 40 minutes before the close, except the swing trade.
-- The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give a
-  view, then Jack decides. With a trade on, he holds or closes it. It buys options 28 to 45 days out and holds for up to 14 days.
+- The Desk Swing Trader (`swing`, limits in `RULES.swing`) meets once a day after the leads' own trades: all five give
+  views, then Jack decides (`moves` on the day's record). It holds up to five trades at once (`maxOpen`), one per symbol, each
+  risking 2%, on the 20 stocks in `src/swingStocks.js`, the one list the rules, the app's pickers and the voice desk all read. It buys options 28 to 45 days
+  out and holds for up to 14 days. `earningsDates` looks up each stock's next report once a day: a trade is sold in the last session before it,
+  and none is opened that would report by the next session or whose date isn't known.
   Option orders last one day, so `protect` rests a new stop each morning. Starting over (`startOver`) keeps its open trade, but only what it
   makes from then on counts (`before`), so the balance, both lines, the calendar and the SPY comparison all start fresh at that moment.
 - The account balance at the top right of the Bots tab is our own record, not Alpaca's: `ACCOUNT_START` plus the same trades the P&L
@@ -193,12 +196,12 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - The dotted line under it is holding SPY since the test began (`spyLine`), red when down, green when up. It starts and ends on the prices the Performance card's SPY figure is measured from; keep the two in step. Both lines take their points at the same times (`lineBars`).
 - Quotes stop at the close, so an open trade is then valued at Alpaca's own price for the position (`heldPrices`). The screen never
   shows a missing price as $0 on a trade.
-- Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
+- Every other bot only buys SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
   out (the swing trade goes further). `pickContract` chooses the contract and size. Two bots never hold the same contract, because
   Alpaca refuses a buy while another bot's sell order rests on it.
 - Entries and sales are market orders; the resting stop is a stop order. Each trade keeps the broker's order types (`orderTypes`), shown as MKT, LMT or STP badges on its card.
 - Options can't use bracket orders. A stop rests at Alpaca at half the premium; the plan's own stop and
-  target (prices of SPY or QQQ) are checked at each run by `exitReason`.
+  target (prices of the symbol itself) are checked at each run by `exitReason`.
 - Bots can set price alerts for the owner (`api/_botAlerts.js`): at most two each, checked in code, and
   a bot's new ones replace its old ones. They live on the account; `src/botAlerts.js` joins them with the
   device's own alerts on each sync. An alert's `by` is the bot or lead that set it (none means you), and

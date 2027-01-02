@@ -41,18 +41,31 @@ export function standing(alerts, trades, now = Date.now()) {
   const minute = Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
   return alerts.filter((a) => {
     const own = trades.filter((t) => t.bot === a.by);
+    // The swing trader can hold several trades, and each alert is one trade's stop or target.
+    if (a.by === "swing") return own.some((t) => isOpen(t) && t.symbol === a.symbol && [t.stop, t.target].includes(a.level));
     if (own.some(isOpen)) return true;
     if (own.some((t) => t.status === "closed" && (t.exitAt ? Date.parse(t.exitAt) > a.armedAt : t.day === day))) return false;
     return et(a.armedAt).startsWith(day) && minute < closeMinute(day);
   });
 }
 
-/** The swing trade's own stop and target. It can be open for days, so these tell the owner when it gets there. */
+/** A swing trade's own stop and target. It can be open for days, so these tell the owner when it gets there. */
 export const swingAlerts = (t) => [["stop", t.stop, t.side === "long"], ["target", t.target, t.side !== "long"]]
-  .map(([what, level, below]) => ({ symbol: t.symbol, level, dir: below ? "below" : "above", label: `Swing trade's ${what}` }));
+  .map(([what, level, below]) => ({ symbol: t.symbol, level, dir: below ? "below" : "above", label: `${t.symbol} swing trade's ${what}` }));
 
 export async function removeAlerts(ids) {
   if (ids.length) await redisCmd(["HDEL", KEY, ...ids]);
+}
+
+/** Add alerts for swing trades that just opened, beside the ones for trades still on, and drop any whose trade has closed. */
+export async function addSwingAlerts(opened, trades, now = Date.now()) {
+  const old = (await readAlerts()).filter((a) => a.by === "swing");
+  const keep = standing(old, trades, now);
+  await removeAlerts(old.filter((a) => !keep.includes(a)).map((a) => a.id));
+  for (const [i, a] of opened.flatMap(swingAlerts).entries()) {
+    const id = `bot-swing-${now.toString(36)}-${i}`;
+    await redisCmd(["HSET", KEY, id, JSON.stringify({ id, by: "swing", ...a, armedAt: now })]);
+  }
 }
 
 export async function setBotAlerts(bot, alerts, now = Date.now()) {

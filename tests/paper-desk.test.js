@@ -46,7 +46,7 @@ function brokerCall(acct, path, init) {
   const { orders } = acct;
   const url = new URL(path, "https://x");
   const now = new Date().toISOString();
-  if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt });
+  if (url.pathname === "/v2/clock") return reply({ is_open: isOpen, next_close: closeAt, next_open: `${new Date(Date.parse(closeAt) + 864e5).toISOString().slice(0, 10)}T09:30:00-05:00` });
   if (url.pathname === "/v2/positions") return reply([...orders.values()].filter((o) => o.side === "buy").map((o) => ({ symbol: o.symbol, current_price: String(premium + 1) })));
   if (url.pathname === "/v2/account") return reply({ status: "ACTIVE", equity: "100000", options_trading_level: level });
   if (url.pathname === "/v2/orders:by_client_order_id") {
@@ -55,7 +55,7 @@ function brokerCall(acct, path, init) {
   }
   if (url.pathname === "/v2/orders" && init.method === "POST") {
     const b = JSON.parse(init.body);
-    if (b.order_class || b.time_in_force !== "day" || !/^(SPY|QQQ)\d{6}[CP]\d{8}$/.test(b.symbol)) return reply({ message: "complex orders not supported for options trading" }, 422);
+    if (b.order_class || b.time_in_force !== "day" || !/^[A-Z]{1,5}\d{6}[CP]\d{8}$/.test(b.symbol)) return reply({ message: "complex orders not supported for options trading" }, 422);
     if ([...orders.values()].some((x) => x.client_order_id === b.client_order_id)) return reply({ message: "client_order_id must be unique" }, 422);
     const resting = [...orders.values()].filter((x) => x.symbol === b.symbol && x.status === "new");
     if (b.side === "buy" && resting.length) return reply({ message: "potential wash trade detected" }, 403);
@@ -70,7 +70,7 @@ function brokerCall(acct, path, init) {
   if (init.method === "DELETE") { const o = orders.get(id); if (o?.status === "new") o.status = "canceled"; return reply(null, 204); }
   return orders.has(id) ? reply(orders.get(id)) : reply({ message: "not found" }, 404);
 }
-let closeAt, quietSince = null;
+let closeAt, quietSince = null, reports = {};
 const at = (hm) => { vi.setSystemTime(new Date(`2027-01-05T${hm}:00-05:00`)); };
 const tick = async () => {
   const res = response();
@@ -92,11 +92,11 @@ const by = (bot) => state().trades.filter((t) => t.bot === bot);
 describe("the paper desk", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    store.clear(); hashes.clear(); pushes.length = 0; gone = null; urls = []; isOpen = true; spy = 500; premium = 2; level = 3; closeAt = "2027-01-05T16:00:00-05:00";
+    store.clear(); hashes.clear(); pushes.length = 0; gone = null; urls = []; reports = {}; isOpen = true; spy = 500; premium = 2; level = 3; closeAt = "2027-01-05T16:00:00-05:00";
     brokers = { paper: makeBroker() };
     Object.assign(process.env, { CRON_SECRET: "cron-secret", ALPACA_PAPER_KEY: "paper", ALPACA_PAPER_SECRET: "s", ANTHROPIC_API_KEY: "k", ARCHIVE_ADMIN_USER_ID: "owner" });
     Object.assign(answers, {
-      views: {}, swing: { action: "pass", symbol: null, stop: null, target: null, reason: "Split desk." },
+      views: {}, swing: { close: [], open: [], reason: "Split desk." },
       Jack: { action: "long", symbol: "SPY", stop: 497, target: 506, reason: "Flows." },
       "Uncle Jesse": { action: "pass", symbol: null, stop: null, target: null, reason: "No confirmation." },
       "Cousin Mike": { action: "short", symbol: "SPY", stop: 503, target: 494, reason: "Crowded." },
@@ -121,13 +121,18 @@ describe("the paper desk", () => {
         if (u.pathname.endsWith("/trades/latest")) return reply({ trades: each({ p: spy, t }) });
         return reply({ bars: {}, next_page_token: null });
       }
+      if (u.host === "scanner.tradingview.com") {
+        if (!reports) return reply({}, 503);
+        const date = (s) => (s in reports ? reports[s] : "2027-02-24");
+        return reply({ data: JSON.parse(init.body).filter[0].right.map((s) => ({ d: [s, date(s) && Date.parse(`${date(s)}T12:00:00Z`) / 1000] })) });
+      }
       if (u.host === "api.anthropic.com") {
         const prompt = JSON.parse(init.body).messages[0].content;
         const name = prompt.match(/^You are (.+)\.$/m)[1];
         const desk = prompt.includes("Give the desk your swing view") ? "view" : prompt.includes("You place the desk's swing trade") ? "swing" : null;
         if (desk) {
           prompts[`${desk} ${name}`] = prompt;
-          const a = desk === "swing" ? answers.swing : answers.views?.[name] ?? { view: "long", symbol: "SPY", conviction: 3, case: `${name} sees higher prices.` };
+          const a = desk === "swing" ? answers.swing : answers.views?.[name] ?? { views: [{ view: "long", symbol: "AAPL", conviction: 3, case: `${name} sees higher prices.` }] };
           return typeof a === "number" ? reply({}, a) : reply({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(a) }] });
         }
         prompts[name] = prompt;
@@ -181,7 +186,7 @@ describe("the paper desk", () => {
     at("10:05"); await tick(); at("15:25"); await tick();
     const held = {};
     for (const o of brokers.paper.orders.values()) {
-      expect(o.symbol).toMatch(/^(SPY|QQQ)\d{6}[CP]\d{8}$/);
+      expect(o.symbol).toMatch(/^[A-Z]{1,5}\d{6}[CP]\d{8}$/);
       if (o.status === "filled") held[o.symbol] = (held[o.symbol] || 0) + Number(o.qty) * (o.side === "buy" ? 1 : -1);
       expect(held[o.symbol]).toBeGreaterThanOrEqual(0);
     }
@@ -298,7 +303,9 @@ describe("the paper desk", () => {
   });
 
   describe("the desk's swing trade", () => {
-    const LONG = { action: "long", symbol: "SPY", stop: 490, target: 520, reason: "The desk leans long.", notebook: "Watching breadth." };
+    const IDEA = { side: "long", symbol: "AAPL", stop: 490, target: 520, reason: "Breadth is improving." };
+    const LONG = { close: [], open: [IDEA], reason: "The desk leans long.", notebook: "Watching breadth." };
+    const CLOSE = { close: [{ symbol: "AAPL", reason: "The thesis broke." }], open: [], reason: "Done." };
     const next = (iso, close) => { vi.setSystemTime(new Date(iso)); closeAt = close; };
     const overnight = () => { for (const o of brokers.paper.orders.values()) if (o.status === "new") o.status = "expired"; };
     const enter = async () => { answers.swing = LONG; at("10:05"); await tick(); at("10:20"); await tick(); };
@@ -319,7 +326,7 @@ describe("the paper desk", () => {
       const [t] = by("swing");
       expect(t).toMatchObject({ status: "open", swing: true, side: "long", expiry: "2027-02-05", stop: 490, target: 520, qty: 20, resting: true });
       const day = state().days["2027-01-05"].swing;
-      expect(day.action).toBe("long");
+      expect(day).toMatchObject({ action: "trade", moves: [{ action: "long", symbol: "AAPL", reason: "Breadth is improving." }] });
       expect(day.views.map((v) => v.id).sort()).toEqual(["connors", "jack", "jesse", "mike", "ptj"]);
       for (const n of ["Jack", "Uncle Jesse", "Cousin Mike", "Coach Paul", "Professor Lou"]) expect(prompts["swing Jack"]).toContain(`${n} sees higher prices.`);
       expect(state().notebooks.swing[0].text).toBe("Watching breadth.");
@@ -339,9 +346,9 @@ describe("the paper desk", () => {
       expect(by("swing")[0]).toMatchObject({ status: "open", resting: true });
       const stops = [...brokers.paper.orders.values()].filter((o) => o.type === "stop" && o.client_order_id.includes("swing"));
       expect(stops.map((o) => o.status)).toEqual(["expired", "new"]);
-      answers.swing = { action: "hold", reason: "Thesis intact." };
+      answers.swing = { close: [], open: [], reason: "Thesis intact." };
       at("10:05"); next("2027-01-06T12:05:00-05:00", closeAt); await tick();
-      expect(prompts["swing Jack"]).toContain("Decide whether to keep it");
+      expect(prompts["swing Jack"]).toContain("Close one only if its thesis has broken");
       expect(state().days["2027-01-06"].swing.action).toBe("hold");
       expect(by("swing")).toHaveLength(1);
     });
@@ -351,11 +358,11 @@ describe("the paper desk", () => {
       await enter();
       expect(await armed()).toEqual(expect.arrayContaining(["swing 490 below", "swing 520 above"]));
       at("15:25"); await tick(); at("16:05");
-      expect(await armed()).toEqual(["swing 490 below", "swing 520 above"]);
+      expect(await armed()).toEqual(["swing 490 below", "swing 520 above"].sort());
       overnight(); next("2027-01-06T09:31:00-05:00", "2027-01-06T16:00:00-05:00");
       await post("dismiss", "owner", { ids: [(await post("alerts")).data.alerts.find((x) => x.level === 520).id] }); await tick();
-      expect(await armed()).toEqual(["swing 490 below"]); // one you removed stays removed
-      answers.swing = { action: "close", reason: "Done." }; next("2027-01-06T12:05:00-05:00", closeAt); await tick();
+      expect(await armed()).toEqual(["swing 490 below"].sort()); // one you removed stays removed
+      answers.swing = CLOSE; next("2027-01-06T12:05:00-05:00", closeAt); await tick();
       expect((await armed()).filter((x) => x.startsWith("swing"))).toEqual([]);
     });
 
@@ -372,7 +379,7 @@ describe("the paper desk", () => {
 
     it("closes when the desk says so, and after two weeks at the latest", async () => {
       await enter(); overnight();
-      answers.swing = { action: "close", reason: "The thesis broke." }; premium = 3;
+      answers.swing = CLOSE; premium = 3;
       next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
       expect(by("swing")[0]).toMatchObject({ status: "closed", how: "desk", pnl: 2000 });
       answers.swing = LONG; next("2027-01-07T12:05:00-05:00", "2027-01-07T16:00:00-05:00"); await tick();
@@ -387,9 +394,62 @@ describe("the paper desk", () => {
       expect(by("swing")).toHaveLength(0);
       answers.views = {}; answers.swing = 500; at("10:35"); await tick();
       expect(state().days["2027-01-05"].swing).toMatchObject({ tries: 2 });
-      answers.swing = { ...LONG, stop: 498, target: 504 }; delete prompts["view Jack"]; at("10:50"); await tick();
+      answers.swing = { ...LONG, open: [{ ...IDEA, stop: 498, target: 504 }] }; delete prompts["view Jack"]; at("10:50"); await tick();
       expect(prompts["view Jack"]).toBeUndefined();
       expect(state().days["2027-01-05"].swing.refused).toMatch(/too tight/);
+    });
+
+    it("holds up to five trades, one a symbol, each at 2% risk, with alerts for each", async () => {
+      const idea = (symbol, over = {}) => ({ ...IDEA, symbol, ...over });
+      answers.swing = { ...LONG, open: [idea("AAPL"), idea("NVDA", { side: "short", stop: 515, target: 480 }), idea("ANT"), idea("ANT"), idea("GME")] };
+      at("10:05"); await tick(); at("10:20"); await tick();
+      expect(by("swing").map((t) => [t.symbol, t.side, t.status, t.risk, t.resting])).toEqual([["AAPL", "long", "open", 2000, true], ["NVDA", "short", "open", 2000, true], ["ANT", "long", "open", 2000, true]]);
+      const day = state().days["2027-01-05"].swing;
+      expect(day.moves.map((m) => m.refused)).toEqual([undefined, undefined, undefined, "already in a ANT trade", "not a symbol the desk trades"]);
+      expect(day.refused).toBe("ANT: already in a ANT trade; not a symbol the desk trades");
+      const armed = async () => (await post("alerts")).data.alerts.filter((a) => a.by === "swing").map((a) => `${a.symbol} ${a.level} ${a.dir}`).sort();
+      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "NVDA 480 below", "NVDA 515 above", "AAPL 490 below", "AAPL 520 above"].sort());
+      const row = async () => (await post("status")).data.rows.find((r) => r.id === "swing");
+      expect(await row()).toMatchObject({ open: 3, trades: 3, symbols: ["AAPL", "NVDA", "ANT"] });
+
+      // The next day one comes off and its place is used. Only its own alerts go.
+      overnight(); next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick(); next("2027-01-06T12:20:00-05:00", closeAt);
+      expect(by("swing").filter((t) => t.status === "open")).toHaveLength(3); // the answer hasn't changed: still no second AAPL, NVDA or ANT
+      overnight(); answers.swing = { close: [{ symbol: "NVDA", reason: "Broke." }], open: [idea("NVDA"), idea("MU"), idea("PLTR"), idea("AAPL")], reason: "Rotating." };
+      next("2027-01-07T12:05:00-05:00", "2027-01-07T16:00:00-05:00"); await tick();
+      expect(by("swing").filter((t) => t.status === "open").map((t) => `${t.symbol} ${t.side}`).sort()).toEqual(["ANT long", "MU long", "NVDA long", "AAPL long", "PLTR long"].sort());
+      expect(await row()).toMatchObject({ open: 5, closed: 1, trades: 6 });
+      expect(await armed()).toEqual(["ANT 490 below", "ANT 520 above", "MU 490 below", "MU 520 above", "NVDA 490 below", "NVDA 520 above", "AAPL 490 below", "AAPL 520 above", "PLTR 490 below", "PLTR 520 above"].sort());
+      const live = (await post("status")).data;
+      expect(live.rows.reduce((n, r) => n + r.pnl, 0)).toBeCloseTo(live.account.value - 1_000_000, 2);
+      expect(prompts["swing Jack"]).toContain("3 are open now");
+      // Full, so nothing more today or tomorrow.
+      overnight(); answers.swing = { ...LONG, open: [idea("AAPL")] }; next("2027-01-08T12:05:00-05:00", "2027-01-08T16:00:00-05:00"); await tick();
+      expect(state().days["2027-01-08"].swing.refused).toBe("AAPL: already in 5 trades");
+    });
+
+    it("sells before its company reports, and won't buy into a report or without a date", async () => {
+      reports = { AAPL: "2027-01-07", NVDA: "2027-01-06", ANT: null };
+      const idea = (symbol) => ({ ...IDEA, symbol });
+      answers.swing = { ...LONG, open: [idea("AAPL"), idea("NVDA"), idea("ANT")] };
+      at("10:05"); await tick(); at("10:20"); await tick();
+      expect(state().days["2027-01-05"].swing.moves.map((m) => m.refused)).toEqual([undefined, "it reports earnings on Jan 6", "its next earnings date isn't known"]);
+      expect(prompts["swing Jack"]).toContain('"AAPL":"2027-01-07"');
+      at("15:25"); await tick();
+      expect(by("swing")[0].status).toBe("open");
+      overnight(); answers.swing = { close: [], open: [], reason: "Hold." }; reports = null; // the lookup is down: the known date still stands
+      next("2027-01-06T12:05:00-05:00", "2027-01-06T16:00:00-05:00"); await tick();
+      expect(by("swing")[0].status).toBe("open");
+      next("2027-01-06T15:25:00-05:00", closeAt); await tick();
+      expect(by("swing")[0]).toMatchObject({ status: "closed", how: "earnings" });
+    });
+
+    it("keeps the leads' own trades to SPY and QQQ", async () => {
+      answers.Jack = { action: "long", symbol: "NVDA", stop: 497, target: 506, reason: "Chips." };
+      at("10:05"); await tick();
+      expect(by("jack")).toHaveLength(0);
+      expect(state().days["2027-01-05"].jack.refused).toBe("not a symbol the desk trades");
+      expect(prompts.Jack).not.toContain('"NVDA":{"last"');
     });
 
     it("carries an open swing trade over when the record starts again", async () => {

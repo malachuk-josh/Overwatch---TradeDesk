@@ -37,7 +37,7 @@ describe("what an armed alert needs", () => {
 
 describe("which bot alerts still count", () => {
   const at = (s) => Date.parse(s), armedAt = at("2026-12-31T10:15:00-05:00");
-  const left = (trades, now, by = "jack", armed = armedAt) => standing([{ id: "a", by, armedAt: armed }], trades, at(now)).length;
+  const left = (trades, now, by = "jack", armed = armedAt) => standing([{ id: "a", by, symbol: "QQQ", level: 640, armedAt: armed }], trades, at(now)).length;
   const trade = (o) => ({ bot: "jack", day: "2026-12-31", ...o });
   it("clears them when the bot's trade closes", () => {
     expect(left([trade({ status: "open" })], "2026-12-31T14:00:00-05:00")).toBe(1);
@@ -49,9 +49,11 @@ describe("which bot alerts still count", () => {
     expect(left([], "2026-11-27T13:00:00-05:00", "jack", at("2026-11-27T10:15:00-05:00"))).toBe(0); // a 1 PM close
   });
   it("keeps the swing trade's overnight, and for days, until it closes", () => {
-    const swing = (o) => [{ bot: "swing", day: "2026-12-31", ...o }, trade({ status: "closed", exitAt: "2026-12-31T20:00:00Z" })];
+    const swing = (o) => [{ bot: "swing", day: "2026-12-31", symbol: "QQQ", stop: 680, target: 640, ...o }, trade({ status: "closed", exitAt: "2026-12-31T20:00:00Z" })];
     for (const now of ["2026-12-31T20:00:00-05:00", "2027-01-02T12:00:00-05:00", "2027-01-08T15:00:00-05:00"]) expect(left(swing({ status: "open" }), now, "swing")).toBe(1);
     expect(left(swing({ status: "closed", exitAt: "2027-01-08T20:30:00Z" }), "2027-01-08T15:31:00-05:00", "swing")).toBe(0);
+    // Another swing trade still on doesn't keep a closed one's alerts.
+    expect(left([...swing({ status: "closed", exitAt: "2027-01-08T20:30:00Z" }), { bot: "swing", status: "open", symbol: "SPY", stop: 1, target: 2 }], "2027-01-08T15:31:00-05:00", "swing")).toBe(0);
   });
   it("points the swing trade's stop and target the right way", () => {
     const t = { symbol: "SPY", stop: 490, target: 520 };

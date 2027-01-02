@@ -137,8 +137,8 @@ describe("results", () => {
     expect(spyPct).toBe(0);
     expect(rows).toHaveLength(Object.keys(BOTS).length);
     expect(rows[0].id).toBe("mike");
-    expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 1, closed: 0, open: true, winRate: null });
-    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: false, drawdownPct: 1 });
+    expect(rows.find((r) => r.id === "ptj")).toMatchObject({ openPnl: 30, trades: 1, closed: 0, open: 1, winRate: null });
+    expect(rows.find((r) => r.id === "jack")).toMatchObject({ pnl: -901, winRate: 50, avgR: 0, trades: 2, open: 0, drawdownPct: 1 });
   });
 });
 
