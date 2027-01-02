@@ -377,7 +377,7 @@ export function standings(state, prices = {}) {
     const closed = closedOf(state, id);
     const open = state.trades.filter((t) => t.bot === id && isHeld(t));
     // Each open trade on its own, so the card can show them one by one. No price means no figure, never $0.
-    const positions = open.map((t) => { const now = openProfit(t, prices), pnl = now == null ? null : round(now - (t.before || 0)); return { symbol: t.symbol, pnl, returnPct: pnl == null ? null : round((pnl / RULES.bankroll) * 100) }; });
+    const positions = open.map((t) => { const now = openProfit(t, prices), pnl = now == null ? null : round(now - (t.before || 0)); return { symbol: t.symbol, side: t.side, pnl, returnPct: pnl == null ? null : round((pnl / RULES.bankroll) * 100) }; });
     const openPnl = round(positions.reduce((s, p) => s + (p.pnl || 0), 0));
     let equity = RULES.bankroll, peak = equity, drawdown = 0;
     for (const t of closed) { equity += earned(t); peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
@@ -385,7 +385,7 @@ export function standings(state, prices = {}) {
     const rs = closed.map((t) => t.r).filter(Number.isFinite);
     return {
       id, name: bot.name, kind: bot.kind, trades: closed.length + open.length, closed: closed.length, open: open.length,
-      positions,
+      positions, lastSide: closed.at(-1)?.side || null, // its bias when nothing is open
       pnl: round(equity - RULES.bankroll + openPnl), openPnl,
       returnPct: round(((equity + openPnl) / RULES.bankroll - 1) * 100),
       winRate: closed.length ? Math.round((wins / closed.length) * 100) : null,

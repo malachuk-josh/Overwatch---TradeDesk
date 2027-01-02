@@ -2032,7 +2032,7 @@ button.pnl-day{cursor:pointer}
 .bots-move .chip{margin-left:0}
 .bots-sum{color:var(--muted)}
 .bots-table .bots-pos td{border-top:0;padding-top:0}
-.bots-table th:nth-child(2),.bots-table td:nth-child(2){text-align:left}
+.bots-table th:nth-child(2),.bots-table td:nth-child(2),.bots-table th:nth-child(3),.bots-table td:nth-child(3){text-align:left}
 .bots-row .nowrap{white-space:nowrap}
 .bots-res{float:right;margin-left:10px;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn,.pnl-head .btn,.pnl-who .btn{min-height:44px}}
