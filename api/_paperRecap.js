@@ -4,7 +4,7 @@
 import { BOTS, RULES, closeDay, isOpen, standings } from "./_paperLogic.js";
 import { escapeHtml as esc } from "./archive/_shared.js";
 
-const ENDED = { target: "hit its target", stop: "hit its stop", floor: "the option lost half its value", time: "sold before the close", desk: "closed by the desk", held: "held as long as the rules allow" };
+const ENDED = { target: "hit its target", stop: "hit its stop", floor: "the option lost half its value", time: "sold before the close", desk: "closed by the desk", held: "held as long as the rules allow", earnings: "sold before its earnings report" };
 const usd = (v) => `${v < 0 ? "-" : v > 0 ? "+" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const pct = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
 const dayName = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -60,7 +60,7 @@ function recapHtml({ edition, day, trades, satOut, standings: rows, spyPct, star
   const context = started ? ` Holding SPY over the same time: ${pct(spyPct)}.` : "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0F172A" style="${table}background-color:#0F172A;color:#E2E8F0;font-family:Arial,Helvetica,sans-serif;margin:20px 0;"><tr><td style="padding:18px 14px;">
 <div style="font-size:17px;font-weight:bold;color:#FFFFFF;">THE DESK'S PAPER TRADES</div>
-<div style="font-size:14px;line-height:1.5;color:#94A3B8;padding-top:4px;">${when} &middot; Simulated trading with fake money, SPY and QQQ options only</div>
+<div style="font-size:14px;line-height:1.5;color:#94A3B8;padding-top:4px;">${when} &middot; Simulated trading with fake money, options only</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="${table}">
 ${quiet ? `<tr><td colspan="3" style="${cell}">${quiet}</td></tr>` : ""}${block(`TRADES &middot; <span style="color:${tone(dayProfit)};">${usd(dayProfit)} on the day</span>`, trades.map(tradeRow).join(""))}${block("SAT OUT", out)}${started ? block("STANDINGS SINCE THE START", board) : ""}
 </table>

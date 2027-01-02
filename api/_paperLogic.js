@@ -1,8 +1,11 @@
 // The paper desk's rules, with no I/O: who trades, how big, what gets refused, and how results add up.
-// Bots only buy options on SPY and QQQ: a call when they expect a rise, a put when they expect a fall.
+// Bots only buy options: a call when they expect a rise, a put when they expect a fall. They trade SPY and QQQ
+// (RULES.symbols), except the Desk Swing Trader, which trades the 20 stocks in src/swingStocks.js.
 // So the most a trade can lose is the premium paid for it.
 // Every trade is flat by the close except the Desk Swing Trader's, which can be held for days.
 // Changing anything here changes the experiment, so start the record over when you do.
+
+import { SWING_SYMBOLS } from "../src/swingStocks.js";
 
 export const BOTS = Object.freeze({
   scalper: { name: "VIX Range scalper", kind: "rules", maxPerDay: 3 },
@@ -11,7 +14,7 @@ export const BOTS = Object.freeze({
   mike: { name: "Cousin Mike", kind: "lead", maxPerDay: 1 },
   ptj: { name: "Coach Paul", kind: "lead", maxPerDay: 1 },
   connors: { name: "Professor Lou", kind: "lead", maxPerDay: 1 },
-  swing: { name: "Desk Swing Trader", kind: "desk", maxPerDay: 1 }, // all five leads weigh in, Jack decides
+  swing: { name: "Desk Swing Trader", kind: "desk", maxPerDay: 5, maxOpen: 5 }, // all five leads weigh in, Jack decides
 });
 
 export const RULES = Object.freeze({
@@ -22,7 +25,7 @@ export const RULES = Object.freeze({
   maxSpreadPct: 10,       // a wider bid-ask gap is too expensive to cross
   dailyLossPct: 5,        // a bot stops for the day past this
   deskDailyLossPct: 2,    // all bots stop for the day past this, of the combined bankroll
-  minStopPct: 0.2, maxStopPct: 2, // the plan's stop and target are prices of SPY or QQQ itself
+  minStopPct: 0.2, maxStopPct: 2, // the plan's stop and target are prices of the symbol itself
   minReward: 1, maxReward: 5,
   symbols: ["SPY", "QQQ"],
   leadsFrom: 10 * 60, leadsUntil: 12 * 60, // minutes after midnight ET
@@ -32,9 +35,10 @@ export const RULES = Object.freeze({
   notebookLength: 1200,   // characters in one day's notebook entry
   notebookDays: 5,        // entries a lead keeps; a new day's pushes out the oldest
   swing: Object.freeze({
+    symbols: SWING_SYMBOLS, // one trade at a time on each
     daysOut: [28, 45],    // calendar days to expiry, so time decay stays slow while it's held
     holdDays: 14,         // calendar days; sold at the first check after that
-    minStopPct: 0.75, maxStopPct: 5,
+    minStopPct: 0.75, maxStopPct: 8,
     until: 14 * 60,       // minutes after midnight ET: the desk meets after the leads' own trades, before this
     minViews: 3,          // fewer leads than this answering is not a desk view
   }),
@@ -58,7 +62,8 @@ const pnlOn = (state, day, bot) => closedOf(state, bot).filter((t) => closeDay(t
 export function blocked(state, bot, day) {
   if (state.paused) return "paused";
   const today = state.trades.filter((t) => t.bot === bot && t.day === day && t.status !== "void");
-  if (state.trades.some((t) => t.bot === bot && isOpen(t))) return "already in a trade";
+  const { maxOpen = 1 } = BOTS[bot];
+  if (state.trades.filter((t) => t.bot === bot && isOpen(t)).length >= maxOpen) return maxOpen > 1 ? `already in ${maxOpen} trades` : "already in a trade";
   if (today.length >= BOTS[bot].maxPerDay) return "done for the day";
   if (pnlOn(state, day, bot) <= -RULES.bankroll * RULES.dailyLossPct / 100) return "hit its daily loss limit";
   const all = Object.keys(BOTS).length * RULES.bankroll;
@@ -66,11 +71,17 @@ export function blocked(state, bot, day) {
   return null;
 }
 
-/** Check a plan { side, symbol, stop, target } against the live price of SPY or QQQ. Null when it's sound. */
-export function planProblem(plan, price, { minStopPct, maxStopPct } = RULES) {
+/** Why a swing trade can't be opened because of its company's next report, or null. `next` is the next session's date. */
+export function earningsProblem(date, next) {
+  if (!date) return "its next earnings date isn't known";
+  return date <= next ? `it reports earnings on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}` : null;
+}
+
+/** Check a plan { side, symbol, stop, target } against its symbol's live price. Null when it's sound. */
+export function planProblem(plan, price, { minStopPct, maxStopPct, symbols } = RULES) {
   const long = plan.side === "long";
   if (!long && plan.side !== "short") return "no direction given";
-  if (!RULES.symbols.includes(plan.symbol)) return "not a symbol the desk trades";
+  if (!symbols.includes(plan.symbol)) return "not a symbol the desk trades";
   if (!price) return "no live price";
   const dir = long ? 1 : -1;
   const risk = (price.last - Number(plan.stop)) * dir, reward = (Number(plan.target) - price.last) * dir;
@@ -85,7 +96,8 @@ export function planProblem(plan, price, { minStopPct, maxStopPct } = RULES) {
 }
 
 /**
- * The contract and size for a sound plan: the nearest expiry, the strike closest to the price, and as
+ * The contract and size for a sound plan: the nearest expiry, the strike closest to the price that the risk can
+ * pay for (on a high-priced stock that can be a little out of the money), and as
  * many contracts as the risk allows. `taken` contracts are skipped, because the broker refuses to buy
  * one while another bot's sell order is resting on it. Size comes only from here.
  */
@@ -93,9 +105,11 @@ export function pickContract(chain, price, equity, taken = []) {
   const open = chain.filter((c) => !taken.includes(c.contract) && ((c.ask - c.bid) / c.last) * 100 <= RULES.maxSpreadPct);
   if (!open.length) return { refused: "no contract with a fair price" };
   const expiry = open.map((c) => c.expiry).sort()[0];
-  const pick = open.filter((c) => c.expiry === expiry).sort((a, b) => Math.abs(a.strike - price.last) - Math.abs(b.strike - price.last))[0];
-  const lossEach = pick.ask * (1 - RULES.floor) * 100;
-  const qty = Math.floor((equity * RULES.riskPct) / 100 / lossEach);
+  const near = open.filter((c) => c.expiry === expiry).sort((a, b) => Math.abs(a.strike - price.last) - Math.abs(b.strike - price.last));
+  const budget = (equity * RULES.riskPct) / 100, lossOn = (c) => c.ask * (1 - RULES.floor) * 100;
+  const pick = near.find((c) => lossOn(c) <= budget) || near[0];
+  const lossEach = lossOn(pick);
+  const qty = Math.floor(budget / lossEach);
   if (qty < 1) return { refused: `one contract costs too much to risk ($${Math.round(pick.ask * 100)})` };
   return { contract: pick.contract, strike: pick.strike, expiry, qty, entry: pick.ask, risk: round(lossEach * qty), floor: round(pick.ask * RULES.floor) };
 }
@@ -184,7 +198,7 @@ const tally = (list) => {
   const rs = list.map((t) => t.r).filter(Number.isFinite);
   return { trades: list.length, won: list.filter((t) => t.pnl > 0).length, averageR: rs.length ? round(rs.reduce((a, b) => a + b, 0) / rs.length) : null };
 };
-const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold at the end of the day", desk: "the desk closed it", held: "reached the longest it may be held" };
+const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold at the end of the day", desk: "the desk closed it", held: "reached the longest it may be held", earnings: "sold before its earnings report" };
 
 /**
  * What a lead is shown of its own past before it decides, or null when there's nothing yet. Only its own
@@ -351,15 +365,15 @@ export function standings(state, prices = {}) {
   const spy = state.spy && prices.SPY?.last ? round((prices.SPY.last / state.spy.start - 1) * 100) : state.spy ? round((state.spy.last / state.spy.start - 1) * 100) : null;
   const rows = Object.entries(BOTS).map(([id, bot]) => {
     const closed = closedOf(state, id);
-    const open = state.trades.find((t) => t.bot === id && ["open", "closing"].includes(t.status));
-    const openProfitNow = open && openProfit(open, prices);
-    const openPnl = openProfitNow == null ? 0 : round(openProfitNow - (open.before || 0));
+    const open = state.trades.filter((t) => t.bot === id && isHeld(t));
+    const openPnl = round(open.reduce((s, t) => { const now = openProfit(t, prices); return now == null ? s : s + now - (t.before || 0); }, 0));
     let equity = RULES.bankroll, peak = equity, drawdown = 0;
     for (const t of closed) { equity += earned(t); peak = Math.max(peak, equity); drawdown = Math.max(drawdown, (peak - equity) / peak); }
     const wins = closed.filter((t) => t.pnl > 0).length;
     const rs = closed.map((t) => t.r).filter(Number.isFinite);
     return {
-      id, name: bot.name, kind: bot.kind, trades: closed.length + (open ? 1 : 0), closed: closed.length, open: Boolean(open),
+      id, name: bot.name, kind: bot.kind, trades: closed.length + open.length, closed: closed.length, open: open.length,
+      symbols: [...new Set(open.map((t) => t.symbol))], // what it's in now
       pnl: round(equity - RULES.bankroll + openPnl), openPnl,
       returnPct: round(((equity + openPnl) / RULES.bankroll - 1) * 100),
       winRate: closed.length ? Math.round((wins / closed.length) * 100) : null,

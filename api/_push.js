@@ -64,7 +64,7 @@ export async function send(messages, only = null) {
 
 /* --------------------------------- what to say --------------------------------- */
 
-const ENDED = { target: "Hit its target", stop: "Hit its stop", floor: "Lost half its value", time: "Sold before the close", desk: "The desk closed it", held: "Held as long as the rules allow" };
+const ENDED = { target: "Hit its target", stop: "Hit its stop", floor: "Lost half its value", time: "Sold before the close", desk: "The desk closed it", held: "Held as long as the rules allow", earnings: "Sold before its earnings report" };
 const stage = (t) => (t.status === "closed" ? "closed" : ["open", "closing"].includes(t.status) ? "open" : null);
 const contract = (t) => `${t.qty} ${t.symbol} ${t.strike} ${t.side === "long" ? "call" : "put"}${t.qty === 1 ? "" : "s"}`;
 const usd = (v) => `${v < 0 ? "-" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;

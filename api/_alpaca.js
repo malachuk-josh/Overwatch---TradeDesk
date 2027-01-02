@@ -85,8 +85,8 @@ const optionQuote = (q, now) => {
 };
 
 /** Contracts near the money: [{ contract, strike, expiry, bid, ask }], for expiries between two dates. */
-export async function optionChain(account, symbol, type, price, from, to, now = Date.now()) {
-  const data = await call(account, `${DATA}/v1beta1/options/snapshots/${symbol}?feed=indicative&limit=1000&type=${type}&expiration_date_gte=${from}&expiration_date_lte=${to}&strike_price_gte=${(price * 0.985).toFixed(2)}&strike_price_lte=${(price * 1.015).toFixed(2)}`);
+export async function optionChain(account, symbol, type, price, from, to, width = 0.015, now = Date.now()) {
+  const data = await call(account, `${DATA}/v1beta1/options/snapshots/${symbol}?feed=indicative&limit=1000&type=${type}&expiration_date_gte=${from}&expiration_date_lte=${to}&strike_price_gte=${(price * (1 - width)).toFixed(2)}&strike_price_lte=${(price * (1 + width)).toFixed(2)}`);
   return Object.entries(data?.snapshots || {}).flatMap(([contract, snap]) => {
     const m = contract.match(/^[A-Z]+(\d{2})(\d{2})(\d{2})[CP](\d{8})$/);
     const quote = optionQuote(snap?.latestQuote, now);

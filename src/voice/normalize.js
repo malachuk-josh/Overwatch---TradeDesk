@@ -46,7 +46,8 @@ const decimal = (whole, frac) => `${numberWords(+whole)}${frac ? ` point ${digit
 // Said as a name, or spelled out where a voice would otherwise try to pronounce letters as a word.
 const SAY_AS = {
   NVDA: "Nvidia", AAPL: "Apple", MSFT: "Microsoft", AMZN: "Amazon", GOOGL: "Alphabet", GOOG: "Alphabet",
-  META: "Meta", TSLA: "Tesla", AVGO: "Broadcom", QQQ: "the Q's", IWM: "I W M", FOMC: "F O M C",
+  META: "Meta", TSLA: "Tesla", AVGO: "Broadcom", ANT: "Anthropic", AMD: "A M D", PLTR: "Palantir", MU: "Micron",
+  NFLX: "Netflix", ORCL: "Oracle", INTC: "Intel", SPCX: "SpaceX", SMCI: "Super Micro", MSTR: "Strategy", HOOD: "Robinhood", SOFI: "So-Fi", QQQ: "the Q's", IWM: "I W M", FOMC: "F O M C",
   CPI: "C P I", PCE: "P C E", ETF: "E T F", ETFs: "E T Fs", ES: "E S", ATH: "all-time high",
   ATM: "at the money", OTM: "out of the money", ITM: "in the money", DTE: "D T E", "0DTE": "zero D T E",
   YTD: "year to date", YoY: "year over year", MoM: "month over month", QoQ: "quarter over quarter",

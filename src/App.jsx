@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { SWING_STOCKS, SWING_SYMBOLS } from "./swingStocks.js";
 import { createPortal } from "react-dom";
 import Bookmark from "lucide-react/dist/esm/icons/bookmark.mjs";
 import Activity from "lucide-react/dist/esm/icons/activity.mjs";
@@ -131,6 +132,9 @@ const DEFAULT_WATCHLIST = [
   { symbol: "GOOGL", name: "Alphabet", off: true, cat: "AI Infra" },
   { symbol: "META", name: "Meta Platforms", off: true },
   { symbol: "TSLA", name: "Tesla", off: true },
+  { symbol: "NFLX", name: "Netflix", off: true },
+  { symbol: "MSTR", name: "Strategy (formerly MicroStrategy)", off: true },
+  { symbol: "ORCL", name: "Oracle", off: true, cat: "AI Infra" },
   // AI infrastructure basket — chips, compute, power and the crossover mega-caps. Live-quoted and
   // shipped on the board but hidden by default; grouped under the "AI Infra" toggle subcategory.
   { symbol: "AVGO", name: "Broadcom", off: true, cat: "AI Infra" },
@@ -172,6 +176,7 @@ const DEFAULT_WATCHLIST = [
   // Live-quoted, shipped hidden by default under the "Fintech Payments" subcategory.
   { symbol: "ICE", name: "Intercontinental Exchange", off: true, cat: "Fintech Payments" },
   { symbol: "WU", name: "Western Union", off: true, cat: "Fintech Payments" },
+  { symbol: "HOOD", name: "Robinhood Markets", off: true, cat: "Fintech Payments" },
   { symbol: "SOFI", name: "SoFi Technologies", off: true, cat: "Fintech Payments" },
   { symbol: "AXP", name: "American Express", off: true, cat: "Fintech Payments" },
   { symbol: "MA", name: "Mastercard", off: true, cat: "Fintech Payments" },
@@ -258,7 +263,7 @@ const DEFAULT_WATCHLIST = [
   { symbol: "XLRE", name: "Real Estate Sector SPDR", off: true },
   { symbol: "XLC", name: "Communication Services Sector SPDR", off: true },
 ];
-const WATCHLIST_CAP = 170; // DEFAULT_WATCHLIST is 136 entries; leaves headroom for custom additions
+const WATCHLIST_CAP = 170; // DEFAULT_WATCHLIST is 140 entries; leaves headroom for custom additions
 const MARKET_BOARD_CAP = 62; // reserves two API slots for the active primary + paired Lab instruments
 // The named watchlist baskets (AI Infra, Healthcare, Semiconductors, ...), in first-seen order —
 // used to group the full watchlist in the instrument pickers.
@@ -405,10 +410,13 @@ const THESIS_INSTRUMENTS = [
   { symbol: "GOOGL", label: "GOOGL", name: "Alphabet", futures: "NQ", pointsKey: "googl", focusLabel: "GOOGL", group: "stock" },
   { symbol: "TSLA",  label: "TSLA",  name: "Tesla", futures: "NQ", pointsKey: "tsla", focusLabel: "TSLA", group: "stock" },
 ];
+// The rest of the Desk Swing Trader's stocks. Here they reach every picker, the search box and the voice desk.
+for (const s of SWING_STOCKS) if (!THESIS_INSTRUMENTS.some((it) => it.symbol === s.symbol)) THESIS_INSTRUMENTS.push({ ...s, label: s.symbol, futures: null, pointsKey: null, focusLabel: s.symbol, group: "swing" });
 const INSTRUMENT_GROUPS = [
   { group: "etf", label: "Index ETFs" },
   { group: "futures", label: "Index Futures" },
   { group: "stock", label: "Mega-cap Stocks" },
+  { group: "swing", label: "More Swing Trader Stocks" },
 ];
 const THESIS_INSTRUMENT_SYMBOLS = new Set(THESIS_INSTRUMENTS.map((it) => it.symbol));
 // The Lab builds on tradable instruments, so a cash index stands for its ETF.
@@ -432,7 +440,7 @@ const thesisInstrumentConfig = (symbol = DEFAULT_THESIS_INSTRUMENT) => {
 // Single-stock focuses (Mag 7) aren't on the Market Pulse watchlist, but their live prices are
 // still fetched so the Thesis Lab tools can auto-price them like the ETFs/futures.
 // The Today levels picker lists every basket name, grouped the way Settings groups them.
-const LEVEL_BASKETS = WATCHLIST_CATEGORIES.map((cat) => ({ label: cat, symbols: DEFAULT_WATCHLIST.filter((it) => it.cat === cat).map((it) => it.symbol) }));
+const LEVEL_BASKETS = [{ label: "Swing Trader Stocks", symbols: SWING_SYMBOLS }, ...WATCHLIST_CATEGORIES.map((cat) => ({ label: cat, symbols: DEFAULT_WATCHLIST.filter((it) => it.cat === cat).map((it) => it.symbol) }))];
 const THESIS_STOCK_TICKERS = THESIS_INSTRUMENTS.filter((i) => i.group === "stock").map((i) => ({ symbol: i.symbol, name: i.name }));
 const THESIS_STOCK_SET = new Set(THESIS_STOCK_TICKERS.map((i) => i.symbol));
 

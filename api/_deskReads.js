@@ -1,6 +1,7 @@
 // What the desk leads can look up while you talk to them: the forward test, the live feeds, the
 // Library, the Algo Lab's signals and your settings. Import-only. Everything here is read-only, and it
 // reads the same records the app's own screens do. The turn's snapshot stays small; these fill it in.
+import { SWING_STOCKS } from "../src/swingStocks.js";
 import { CARD_HELP } from "../src/cardHelp.js";
 import { redisCmd } from "./_userStore.js";
 import { BOTS, RULES, closeDay, isOpen, orderTypes, profitDays, readNotebook, standings } from "./_paperLogic.js";
@@ -94,7 +95,7 @@ const cents = (v) => Math.round(v * 100) / 100;
 
 /* ------------------------------ the paper desk ------------------------------ */
 
-const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold before the close", desk: "closed by the desk", held: "held as long as the rules allow" };
+const ENDED = { target: "reached the target", stop: "hit the plan's stop", floor: "the option lost half its value", time: "sold before the close", desk: "closed by the desk", held: "held as long as the rules allow", earnings: "sold before its earnings report" };
 
 function tradeView(t, prices) {
   const live = isOpen(t) ? prices[t.contract]?.last : null;
@@ -115,6 +116,7 @@ function tradeView(t, prices) {
 const decisionView = (id, d) => ({
   bot: BOTS[id].name, at: time(d.at), decision: d.action || (d.tries ? `no answer after ${d.tries} tries` : "not decided"), reason: d.reason,
   ...(d.refused ? { notTaken: d.refused } : {}),
+  ...(d.moves?.length ? { trades: d.moves.map((m) => ({ did: m.action === "close" ? "closed" : m.refused ? `wanted to go ${m.action}` : `opened ${m.action}`, symbol: m.symbol, reason: m.reason, ...(m.refused ? { notTaken: m.refused } : {}) })) } : {}),
   ...(d.views ? { views: d.views.map((v) => ({ lead: BOTS[v.id]?.name, view: v.view, symbol: v.symbol, conviction: v.conviction, case: v.case })) } : {}),
 });
 
@@ -131,7 +133,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
         today, lastCheck: time(state.checkedAt), startedOn: time(state.startedAt), paused: state.paused, problem: state.error || null,
         ...(worth ? { accountValueNow: worth.value, accountChange: worth.change, accountChangePct: worth.changePct, accountChangeOn: worth.day } : {}),
         startingMoneyEach: RULES.bankroll, holdingSpyInsteadPct: board.spyPct,
-        standings: board.rows.map((r, i) => ({ place: i + 1, bot: r.name, totalProfit: r.pnl, ofWhichOpen: r.openPnl, returnPct: r.returnPct, closedTrades: r.closed, hasOpenTrade: r.open, winRatePct: r.winRate, averageR: r.avgR, worstDrawdownPct: r.drawdownPct })),
+        standings: board.rows.map((r, i) => ({ place: i + 1, bot: r.name, totalProfit: r.pnl, ofWhichOpen: r.openPnl, returnPct: r.returnPct, closedTrades: r.closed, openTrades: r.open, openIn: r.symbols, winRatePct: r.winRate, averageR: r.avgR, worstDrawdownPct: r.drawdownPct })),
         openTrades: trades.filter(isOpen).map((t) => tradeView(t, prices)),
         closedToday: trades.filter((t) => t.status === "closed" && closeDay(t) === today).map((t) => tradeView(t, prices)),
         decisionsToday: decisions(today),
@@ -149,7 +151,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
     case "decisions": {
       const days = day ? [day] : Object.keys(state.days).sort().reverse().slice(0, 10);
       // Ten days of everyone's reasons is too long for one answer, so the older days are just the calls.
-      const brief = (d) => decisions(d).map((x) => `${x.bot}: ${x.decision}${x.notTaken ? `, not taken (${x.notTaken})` : ""}`);
+      const brief = (d) => decisions(d).map((x) => `${x.bot}: ${x.decision}${x.trades ? ` (${x.trades.map((m) => `${m.did} ${m.symbol}`).join(", ")})` : ""}${x.notTaken ? `, not taken (${x.notTaken})` : ""}`);
       const older = bot ? [] : days.slice(3);
       return Object.fromEntries([...older, ...days.filter((d) => !older.includes(d))].map((d) => [d, older.includes(d) ? brief(d) : decisions(d)]));
     }
@@ -158,7 +160,7 @@ export async function paperSection({ section: what, bot, day, status }, { state,
     case "alerts": return owner ? standing(await readAlerts(), state.trades).filter((a) => mine(a.by)).map((a) => ({ bot: BOTS[a.by].name, symbol: a.symbol, level: a.level, when: a.dir, why: a.label, set: time(a.armedAt) })) : "Only the desk's owner can see the bots' alerts.";
     default: return {
       ...RULES, times: "Minutes in the rules are after midnight, New York time.",
-      how: "Each bot has its own fake money at a real broker and buys calls or puts on SPY and QQQ. Everything is checked about every 15 minutes in market hours. Trades close the same day, except the Desk Swing Trader's, where all five leads give a view and Jack decides.",
+      how: `Each bot has its own fake money at a real broker and buys calls or puts on SPY and QQQ. The Desk Swing Trader trades options on these 20 stocks instead: ${SWING_STOCKS.map((s) => `${s.symbol} ${s.name}`).join(", ")}. It holds up to five trades at once, one per symbol, each risking the same 2%, and sells before a company reports earnings. Everything is checked about every 15 minutes in market hours. Trades close the same day, except the Desk Swing Trader's, where all five leads give views once a day, after their own trades, and Jack decides what to open, close or keep.`,
       bots: Object.values(BOTS),
     };
   }

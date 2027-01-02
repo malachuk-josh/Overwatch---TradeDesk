@@ -2028,6 +2028,10 @@ button.pnl-day{cursor:pointer}
 .bots-times b{color:var(--text);font-weight:600}
 .bots-ord{display:inline-block;margin-left:6px;padding:1px 5px;border:1px solid var(--line2);border-radius:5px;font:600 9.5px "JetBrains Mono",monospace;letter-spacing:.05em;color:var(--muted);vertical-align:1px}
 .bots-call{margin-top:6px}
+.bots-move{margin-top:8px}
+.bots-move .chip{margin-left:0}
+@media(max-width:760px){.bots-table .bots-syms{white-space:normal;max-width:64px;line-height:1.5}}
+.bots-table th:nth-child(2),.bots-table td:nth-child(2){text-align:left}
 .bots-row .nowrap{white-space:nowrap}
 .bots-res{float:right;margin-left:10px;font-weight:700;font-variant-numeric:tabular-nums}
 @media (hover:none),(pointer:coarse){.bots-ctl .btn,.pnl-head .btn,.pnl-who .btn{min-height:44px}}

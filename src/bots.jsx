@@ -16,11 +16,11 @@ const cash = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximu
 const pct = (v) => (v == null ? "—" : `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(2)}%`);
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const when = (ts) => new Date(ts).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }) + " ET";
-const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value", desk: "closed by the desk", held: "held as long as the rules allow" };
+const HOW = { stop: "stopped out", target: "hit its target", time: "sold at the end of the day", floor: "lost half its value", desk: "closed by the desk", held: "held as long as the rules allow", earnings: "sold before its earnings report" };
 const ORDER = { market: ["MKT", "Market order"], limit: ["LMT", "Limit order"], stop: ["STP", "The safety stop: a stop order, which sells at the market once it's hit"], stop_limit: ["STP LMT", "Stop-limit order"] };
 /** The kind of order that filled, as the broker recorded it. */
 const OrderType = ({ type }) => ORDER[type] ? <span className="bots-ord" title={ORDER[type][1]}>{ORDER[type][0]}</span> : null;
-const CALL = { pass: "PASSED", long: "CALL", short: "PUT", hold: "HOLDING", close: "CLOSED IT" };
+const CALL = { pass: "PASSED", long: "CALL", short: "PUT", hold: "HOLDING", close: "CLOSED", trade: "TRADED" };
 const fillTime = (at) => new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
 const shortDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 /** Calendar days to expiration: from today while a trade is open, from the day it was opened once it's over. */
@@ -141,12 +141,14 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
   const callOf = (id) => calls.find(([bot]) => bot === id)?.[1];
   const decision = (d) => (
     <>
-      <span className="chip">{CALL[d.action]}{d.refused ? " · NOT TAKEN" : ""}</span>
-      <p>{d.reason}</p>{d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}
+      {d.moves?.length ? null : <span className="chip">{CALL[d.action]}{d.refused ? " · NOT TAKEN" : ""}</span>}
+      <p>{d.reason}</p>
+      {d.moves?.map((m, i) => <div key={i} className="bots-move"><span className="chip">{m.symbol} {CALL[m.action]}{m.refused ? " · NOT TAKEN" : ""}</span><p>{m.reason}{m.refused && ` Not taken: ${m.refused}.`}</p></div>)}
+      {!d.moves?.length && d.refused && <p className="bots-foot">Not taken: {d.refused}.</p>}
       {d.views && (
         <details className="bots-views">
           <summary>What each lead said</summary>
-          {d.views.map((v) => <p key={v.id}><b>{nameOf(v.id)}</b> · {v.view}{v.view !== "neutral" && v.symbol ? ` ${v.symbol}` : ""}, conviction {v.conviction} of 5. {v.case}</p>)}
+          {d.views.map((v, i) => <p key={i}><b>{nameOf(v.id)}</b> · {v.view}{v.symbol ? ` ${v.symbol}` : ""}, conviction {v.conviction} of 5. {v.case}</p>)}
         </details>
       )}
     </>
@@ -202,7 +204,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         <div className="bots-head">
           <h3>Forward test {data.paused && <span className="chip">PAUSED</span>}</h3>
           <AccountValue first={data.account} getToken={getToken} />
-          <p>{data.checkedAt ? `Running since ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. ` : ""}The bots trade paper money, only buy SPY and QQQ options, and risk about {rules.riskPct}% a trade.{" "}
+          <p>{data.checkedAt ? `Running since ${new Date(data.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. ` : ""}The bots trade paper money, only buy SPY and QQQ options, and risk about {rules.riskPct}% a trade. The swing trader trades options on 20 stocks, mostly big tech and AI, and can hold five trades at once.{" "}
             {data.checkedAt ? `Last checked ${when(data.checkedAt)}.` : "No checks have run yet."}</p>
         </div>
         {data.error && <p className="bots-warn" role="alert">The last check failed: {data.error}</p>}
@@ -226,11 +228,12 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
         <p>The bar is simply holding SPY ({pct(data.spyPct)} since the start).</p>
         <div className="bots-scroll no-pull">
           <table className="bots-table">
-            <thead><tr><th>Bot</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
+            <thead><tr><th>Bot</th><th>Symbol</th><th>Profit</th><th>Return</th><th>Trades</th><th>Won</th><th title="Average result as a multiple of the amount risked">Avg R</th><th title="Largest drop from a high point">Worst drop</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td><span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span></td>
+                  <td className="bots-syms">{r.symbols?.join(", ") || "—"}</td>
                   <td className={tone(r.pnl)}>{money(r.pnl)}</td>
                   <td className={tone(r.returnPct)}>{pct(r.returnPct)}</td>
                   <td>{r.trades}{r.open ? "*" : ""}</td>
@@ -242,12 +245,12 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
             </tbody>
           </table>
         </div>
-        <p className="bots-foot">* Trade is still open.</p>
+        <p className="bots-foot">* Includes trades still open.</p>
       </section>
 
       <section className="card bots-pad">
         <h3>Today's decisions / Open trades</h3>
-        <p className="bots-foot">{calls.length ? "Leads decide alone. Jack makes the swing trade call." : "No decisions yet today. Leads decide 10 AM to noon ET."}</p>
+        <p className="bots-foot">{calls.length ? "Leads decide alone. Jack makes the swing trade calls." : "No decisions yet today. Leads decide 10 AM to noon ET."}</p>
         {/* A bot's call sits under its newest trade here, or on its own row when it has none. */}
         {current.map((t, i) => tradeRow(t, current.findIndex((x) => x.bot === t.bot) === i && callOf(t.bot)))}
         {calls.filter(([id]) => !current.some((t) => t.bot === id)).map(([id, d]) => (
@@ -266,7 +269,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
 
       <section className="card bots-pad">
         <h3>Notebooks</h3>
-        <p className="bots-foot">What each desk lead is working on, and the desk's swing trade. Each adds an entry every trading day, keeps the last five days, and is read before the next decision.</p>
+        <p className="bots-foot">What each desk lead is working on, and the desk's swing trades. Each adds an entry every trading day, keeps the last five days, and is read before the next decision.</p>
         {!notebooks.length && <p>Empty until the leads make their first decisions.</p>}
         {notebooks.map((n) => (
           <div className="bots-row" key={n.id}>
