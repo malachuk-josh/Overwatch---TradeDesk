@@ -2,6 +2,8 @@
 // card. Pure functions over desk data (no React, no storage), so tests/home-logic.test.js can pin
 // down the claims the screens make.
 
+import { marketSession } from "./marketHours.js";
+
 const isNum = (v) => v !== null && v !== "" && Number.isFinite(Number(v));
 const isThesis = (e) => Boolean(e) && (!e._type || e._type === "thesis") && !e._sample;
 
@@ -87,7 +89,8 @@ const sentence = (s, max = 260) => {
 };
 
 /** Jack's spoken morning briefing, built only from what's on the desk. Empty sections are left out. */
-export function buildBriefing({ call, levels, next, events = [], tickers = [], headline = "", leadName = "Jack" }) {
+export function buildBriefing({ call, levels, next, events = [], tickers = [], headline = "", leadName = "Jack", now = new Date() }) {
+  const { label, holiday } = marketSession(now), open = label === "MARKET OPEN";
   const sections = [];
   const add = (id, title, lines) => {
     const said = lines.map((l) => sentence(l)).filter(Boolean);
@@ -96,16 +99,17 @@ export function buildBriefing({ call, levels, next, events = [], tickers = [], h
   const t = call?.thesis;
   const chg = (s) => {
     const x = tickers.find((k) => k.symbol === s && !k._stale);
-    return x && isNum(x.changePct) ? `${s} is ${Number(x.changePct) >= 0 ? "up" : "down"} ${Math.abs(Number(x.changePct)).toFixed(1)} percent` : "";
+    return x && isNum(x.changePct) ? `${s} ${open ? "is" : "closed"} ${Number(x.changePct) >= 0 ? "up" : "down"} ${Math.abs(Number(x.changePct)).toFixed(1)} percent` : "";
   };
   const moves = ["SPX", "NDX"].map(chg).filter(Boolean).join(", and ");
+  const shut = open || !moves ? "" : holiday ? `Markets are closed today for ${holiday}. Last session, ` : "Stocks aren't open right now. Last session, ";
   add("call", "The call", [
     t ? `${call.today ? "Today's call" : "There's no new call today. The last one"} is ${call.lean} on ${t.instrument || "SPX"}${leadName !== "Jack" ? `, from ${leadName}` : ""}` : "No call on the books yet, so this is just the tape",
-    t?.headline, moves,
+    t?.headline, shut + moves,
   ]);
   if (levels) {
     add("levels", "The levels that matter", [
-      `${levels.symbol} is trading at ${px(levels.spot)}`,
+      `${levels.symbol} ${open ? "is trading" : "last traded"} at ${px(levels.spot)}`,
       ...levels.rows.map((r) => `${r.label} is ${px(r.level)}, ${px(Math.abs(r.level - levels.spot))} points ${r.level >= levels.spot ? "above" : "below"} here`),
     ]);
   }

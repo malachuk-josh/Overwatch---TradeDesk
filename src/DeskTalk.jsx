@@ -73,7 +73,6 @@ const store = (key, on) => {
   }
 };
 
-const localTime = () => `${new Date().toLocaleString("en-US", { timeZone: "America/New_York", weekday: "long", hour: "numeric", minute: "2-digit" })} ET`;
 const clock = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 const storedMode = () => {
@@ -396,7 +395,7 @@ export default function DeskTalk({ auth, getSnapshot, terms = [], onAction, them
       const res = await fetch("/api/voice?op=chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ lead: forLead, text: clean, handoff, offRecord: offRecordRef.current, history, context, interruptedAfter, localTime: localTime() }),
+        body: JSON.stringify({ lead: forLead, text: clean, handoff, offRecord: offRecordRef.current, history, context, interruptedAfter }),
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));

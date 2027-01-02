@@ -8035,9 +8035,9 @@ export default function Overwatch() {
       vix: vix ? { spot: num(vix.spot ?? vix.price, 1), structure: vix.structure || "", premium: vix.premiumLabel || "" } : null,
       calendar: (points.data?.calendarGroups?.today || []).slice(0, 8).map((c) => ({ day: eventDay(c.date), time: c.time, event: c.event, importance: c.importance })),
       wireBrief: String(news.data?.brief || news.data?.mood || "").slice(0, 600),
-      headlines: (news.data?.headlines || []).slice(0, 8).map((h) => ({ title: h.title, tone: h.sentiment, source: h.source, ago: h.timeAgo })),
+      headlines: (news.data?.headlines || []).slice(0, 8).map((h) => ({ title: h.title, tone: h.sentiment, source: h.source, at: h.providerPublishTime })),
       thesis: t ? {
-        when: t._dateKey === etDateKey() || t === thesis.data ? "today" : archiveStamp(t),
+        when: t._dateKey === etDateKey() ? "today" : archiveStamp(t),
         by: displayPersonaName(t._personaName) || "Jack",
         instrument: t.instrument, bias: t.bias, score: t.score, conviction: t.conviction,
         headline: t.headline, summary: String(t.summary || "").slice(0, 900), levels: t.levels,

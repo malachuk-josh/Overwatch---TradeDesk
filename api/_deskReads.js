@@ -8,6 +8,7 @@ import { loadThesisRuns, mergeThesisRuns } from "./_thesisRuns.js";
 import { isSafeId } from "./archive/_shared.js";
 import { PERSONAS } from "./_personas.js";
 import { dayName } from "../src/marketHours.js";
+import { marketClock, newsTiming, priceFrom } from "./_marketClock.js";
 
 const PAPER = {
   overview: "standings, open trades with their live profit, today's decisions, profit by day, and whether the desk is running",
@@ -19,8 +20,8 @@ const PAPER = {
   rules: "how the forward test works: sizes, limits and times",
 };
 const MARKET = {
-  board: "every price on the board, today's most-traded stocks and Fear & Greed",
-  sectors: "today's sector moves and the weekly rotation against SPY",
+  board: "every price on the board, the most-traded stocks and Fear & Greed",
+  sectors: "the latest session's sector moves and the weekly rotation against SPY",
   internals: "breadth, put/call, VIX, term structure, realized volatility",
   positioning: "flows and positioning",
   levels: "pivots, supports and resistances; the indexes and their ETFs, or one symbol",
@@ -162,19 +163,21 @@ export async function paperSection({ section: what, bot, day, status }, { state,
 
 /* --------------------------------- the feeds --------------------------------- */
 
-export async function marketSection({ section: what, symbol, search }, desk) {
+export async function marketSection({ section: what, symbol, search }, desk, clock = marketClock()) {
   if (what === "levels" && symbol) {
     const levels = await desk.fetchStockLevels(String(symbol).slice(0, 12).toUpperCase());
     if (!levels) throw new Error(`No levels for ${String(symbol).slice(0, 12)}.`);
-    return levels;
+    return { ...levels, asOf: undefined, marketClock: clock.text };
   }
   const { market, news, points } = await desk.deskSnapshot();
-  const quality = { asOf: market._meta?.asOf || market.asOf, prices: market._meta?.quality, pricesNote: market._meta?.note, news: news._meta?.quality, internals: points._meta?.quality };
+  const from = (s) => priceFrom(s, clock) || undefined;
+  // The feed's own "as of" is when it was fetched, which reads as live when the market is closed.
+  const quality = { marketClock: clock.text, prices: market._meta?.quality, pricesNote: market._meta?.note, news: news._meta?.quality, internals: points._meta?.quality };
   switch (what) {
-    case "board": return { quality, summary: market.summary, fearGreed: market.fearGreed, tickers: (market.tickers || []).map((t) => ({ symbol: t.symbol, name: t.name, price: t.price, changePct: t.changePct, open: t.dayOpen, high: t.dayHigh, low: t.dayLow, previousClose: t.previousClose })), mostTraded: market.hot };
+    case "board": return { quality, summary: market.summary, fearGreed: market.fearGreed, tickers: (market.tickers || []).map((t) => ({ symbol: t.symbol, name: t.name, price: t.price, changePct: t.changePct, from: from(t.symbol), open: t.dayOpen, high: t.dayHigh, low: t.dayLow, previousClose: t.previousClose })), mostTraded: market.hot };
     case "sectors": {
       const r = await desk.fetchSectorRotation().catch(() => null);
-      return { quality, today: market.sectors, weeklyRotation: r ? { read: r.read, asOf: r.asOf, sectors: r.sectors.map((s) => ({ symbol: s.symbol, name: s.name, quadrant: s.quadrant, headingFor: s.heading })) } : "unavailable right now" };
+      return { quality, latestSession: market.sectors, latestSessionFrom: from("SPY"), weeklyRotation: r ? { read: r.read, asOf: r.asOf, sectors: r.sectors.map((s) => ({ symbol: s.symbol, name: s.name, quadrant: s.quadrant, headingFor: s.heading })) } : "unavailable right now" };
     }
     case "internals": return { quality, internals: points.internals, vix: points.vix };
     case "positioning": return { quality, positioning: points.positioning };
@@ -184,7 +187,7 @@ export async function marketSection({ section: what, symbol, search }, desk) {
       const word = String(search || "").trim().toLowerCase();
       const all = news.headlines || [];
       const found = word ? all.filter((h) => `${h.title} ${h.category} ${(h.tickers || []).join(" ")}`.toLowerCase().includes(word)) : all;
-      return { quality, mood: news.mood, brief: news.brief, catalysts: news.catalysts, matching: found.length, headlines: found.slice(0, 40).map((h) => ({ title: h.title, source: h.source, ago: h.timeAgo, tone: h.sentiment, impact: h.impact, about: h.tickers, note: h.note || undefined })) };
+      return { quality, mood: news.mood, brief: news.brief, catalysts: news.catalysts, matching: found.length, headlines: found.slice(0, 40).map((h) => ({ title: h.title, source: h.source, ago: h.timeAgo, ...newsTiming(h.providerPublishTime, clock), tone: h.sentiment, impact: h.impact, about: h.tickers, note: h.note || undefined })) };
     }
   }
 }

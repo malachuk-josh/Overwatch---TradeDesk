@@ -61,6 +61,12 @@ describe("buildBriefing", () => {
     expect(JSON.stringify(b)).not.toMatch(/undefined|NaN|null/);
     expect(JSON.stringify(buildBriefing({}))).not.toMatch(/undefined|NaN|null/);
   });
+  it("gives the last session's prices as the last session's when the market is closed", () => {
+    const say = (iso) => JSON.stringify(buildBriefing({ tickers: [{ symbol: "SPX", changePct: -0.9 }], levels: { symbol: "SPX", spot: 7265, rows: [] }, now: new Date(iso) }));
+    expect(say("2027-01-01T19:46:00-05:00")).toMatch(/Markets are closed today for New Year's Day\. Last session, SPX closed down 0\.9 percent\..*SPX last traded at/);
+    expect(say("2027-01-02T10:00:00-05:00")).toMatch(/Stocks aren't open right now\. Last session, SPX closed/);
+    expect(say("2027-01-04T10:00:00-05:00")).toMatch(/SPX is down 0\.9 percent\..*SPX is trading at/);
+  });
   it("speaks distances the right way round", () => {
     const b = buildBriefing({ levels: { symbol: "SPY", spot: 600, rows: [{ label: "Upside", level: 606 }, { label: "Downside", level: 594 }] } });
     expect(b.sections.find((s) => s.id === "levels").lines.slice(1)).toEqual(["Upside is 606, 6 points above here.", "Downside is 594, 6 points below here."]);
