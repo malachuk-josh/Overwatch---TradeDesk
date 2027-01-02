@@ -240,7 +240,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
                   <tr key={`${r.id}${i}`} className={i ? "bots-pos" : undefined}>
                     <td>{i ? null : <span className="bots-name"><Mark id={r.id} kind={r.kind} /> {r.name}</span>}</td>
                     <td>{p.closed ? <span className="bots-sum">Closed</span> : p.symbol || "—"}</td>
-                    <td className={p.side === "long" ? "up" : p.side ? "down" : ""}>{p.side === "long" ? "Long" : p.side ? "Short" : p.closed ? "" : "—"}</td>
+                    <td>{p.side ? <span className={`bias-pill ${p.side}`}>{p.side === "long" ? "Long" : "Short"}</span> : p.closed ? "" : "—"}</td>
                     <td className={tone(p.pnl)}>{p.pnl == null ? "—" : money(p.pnl)}</td>
                     <td className={tone(p.returnPct)}>{pct(p.returnPct)}</td>
                     {i ? <td colSpan={4} /> : <>

@@ -2034,6 +2034,10 @@ button.pnl-day{cursor:pointer}
 .bots-move{margin-top:8px}
 .bots-move .chip{margin-left:0}
 .bots-sum{color:var(--muted)}
+.bias-pill{display:inline-block;min-width:44px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.35;text-align:center}
+.bias-pill.long{color:var(--bull);background:rgba(var(--bull-rgb),.13);box-shadow:inset 0 0 0 1px rgba(var(--bull-rgb),.38)}
+.bias-pill.short{color:var(--bear);background:rgba(var(--bear-rgb),.13);box-shadow:inset 0 0 0 1px rgba(var(--bear-rgb),.38)}
+@media(max-width:760px){.bots-table th,.bots-table td{padding-left:7px;padding-right:7px}}
 .bots-table .bots-pos td{border-top:0;padding-top:0}
 .bots-table th:nth-child(2),.bots-table td:nth-child(2),.bots-table th:nth-child(3),.bots-table td:nth-child(3){text-align:left}
 .bots-row .nowrap{white-space:nowrap}
