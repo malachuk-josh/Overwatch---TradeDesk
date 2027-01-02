@@ -49,6 +49,8 @@ const of = (day) => calendar(Number(day.slice(0, 4)));
 /** The holiday's name if US stock markets are closed for one that day (YYYY-MM-DD), else "". */
 export const holidayOn = (day) => of(day).holidays[day] || "";
 export const closesEarly = (day) => of(day).early.has(day);
+/** When the closing bell rings that day, in minutes after midnight ET. */
+export const closeMinute = (day) => (closesEarly(day) ? 780 : 960);
 
 const clock = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const etNow = (now) => {
@@ -63,7 +65,7 @@ export const marketSession = (now = new Date()) => {
   const off = { label: "CLOSED", tone: "off", holiday };
   if (wd % 6 === 0 || holiday || mins < 240) return off;
   if (mins < 570) return { label: "PRE-MARKET", tone: "warn", holiday };
-  if (mins < (early ? 780 : 960)) return { label: "MARKET OPEN", tone: "live", holiday };
+  if (mins < closeMinute(day)) return { label: "MARKET OPEN", tone: "live", holiday };
   return mins < (early ? 1020 : 1200) ? { label: "AFTER-HOURS", tone: "warn", holiday } : off;
 };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closesEarly, futuresOpen, holidayOn, marketSession } from "../src/marketHours.js";
+import { closeMinute, closesEarly, futuresOpen, holidayOn, marketSession } from "../src/marketHours.js";
 
 const year = (y, test) => {
   const out = [];
@@ -13,6 +13,9 @@ const at = (et, offset = "-05:00") => new Date(`${et}:00${offset}`);
 const label = (...a) => marketSession(at(...a)).label;
 
 describe("market hours", () => {
+  it("rings the closing bell at 1 PM on early closes", () => {
+    expect([closeMinute("2026-11-27"), closeMinute("2026-11-30")]).toEqual([780, 960]);
+  });
   // From nyse.com/markets/hours-calendars, read on 2027-01-01.
   it("matches the NYSE's published calendar", () => {
     expect(year(2027, holidayOn)).toBe("01-01 01-18 02-15 03-26 05-31 06-18 07-05 09-06 11-25 12-24");

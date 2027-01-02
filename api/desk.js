@@ -1921,16 +1921,16 @@ const algoSignalAt = (bars, vixDays, p, ind, i) => {
 const algoEvalState = (bars, vixDays, p) => algoSignalAt(bars, vixDays, p, algoIndicators(bars, p), bars.length - 1);
 
 // Walk fresh bars through one open journal entry. Mutates the entry; returns true when it changed.
-const algoResolveEntry = (entry, bars) => {
-  const step = BT_STEP[entry.interval] || 900;
+export const algoResolveEntry = (entry, bars) => {
   let changed = false;
   let i;
   if (entry.fillPx == null) {
-    i = bars.findIndex((b) => b.t > entry.signalTs);
+    // Yahoo can add a flat placeholder after the close. The day's last signal fills at the next session's open, as in the backtest.
+    i = bars.findIndex((b) => b.t > entry.signalTs && b.h > b.l);
     if (i === -1) return false; // the signal bar is still the newest — no fill yet
-    // Only fill from the bar that actually followed the signal; if the data window no longer
-    // reaches back that far the true fill price is gone, so void the entry rather than fake it.
-    if (bars[i].t - entry.signalTs > step * 3) { entry.status = "void"; return true; }
+    // If the data window no longer reaches back to the signal's own bar, the true fill price is
+    // gone, so void the entry rather than fake it.
+    if (!bars.some((b) => b.t === entry.signalTs)) { entry.status = "void"; return true; }
     entry.fillPx = bars[i].o;
     entry.fillTs = bars[i].t;
     changed = true;
