@@ -137,7 +137,7 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
       <Mark id={t.bot} kind={kindOf(t.bot)} />
       <div>
         <span className={`bots-res ${tone(t.status === "closed" ? t.pnl : t.openPnl)}`}>{t.status === "closed" ? money(t.pnl) : t.status === "void" ? "not filled" : t.status === "submitting" ? "waiting to fill" : t.openPnl == null ? "open" : `${money(t.openPnl)} open`}</span>
-        <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b> at {t.entry?.toFixed(2)} <b>{dte(t, etDay)} DTE</b>
+        <b>{nameOf(t.bot)}</b> {t.qty} × <b>{t.symbol} {t.strike} {t.side === "long" ? "call" : "put"}</b> at {t.entry?.toFixed(2)} <b className="nowrap">{dte(t, etDay)} DTE</b>
         {["open", "closing", "closed"].includes(t.status) && <p className="bots-times">Filled {t.entryAt ? `${fillTime(t.entryAt)} ET` : shortDay(t.day)} at <b>{t.entry?.toFixed(2)}</b><OrderType type={t.entryType} /></p>}
         {t.status === "closed" && <p className="bots-times">Sold {t.exitAt && `${fillTime(t.exitAt)} ET`} at <b>{t.exit.toFixed(2)}</b><OrderType type={t.exitType} /></p>}
         {t.status === "submitting" && <p>Order sent {shortDay(t.day)}. Alpaca hasn't filled it yet.</p>}
