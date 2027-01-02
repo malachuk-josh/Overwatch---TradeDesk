@@ -1990,7 +1990,7 @@ body.talk-on .toasts{bottom:92px}
 .bots-pad .bots-warn{margin-top:10px;padding:9px 12px;border:1px solid rgba(219,167,85,.45);border-radius:9px;color:var(--text)}
 .bots-ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .bots-scroll{overflow-x:auto;margin:12px -16px 0;padding:0 16px}
-.bots-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bots-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bots-table th{font-size:11px;font-weight:600;color:var(--muted);text-align:right;padding:6px 10px}
 .bots-table td{text-align:right;padding:9px 10px;border-top:1px solid var(--line);color:var(--text)}
 .bots-table th:first-child,.bots-table td:first-child{text-align:left;padding-left:0;position:sticky;left:0;background:var(--panel)}
@@ -2030,7 +2030,8 @@ button.pnl-day{cursor:pointer}
 .bots-call{margin-top:6px}
 .bots-move{margin-top:8px}
 .bots-move .chip{margin-left:0}
-@media(max-width:760px){.bots-table .bots-syms{white-space:normal;max-width:64px;line-height:1.5}}
+.bots-sum{color:var(--muted)}
+.bots-table .bots-pos td{border-top:0;padding-top:0}
 .bots-table th:nth-child(2),.bots-table td:nth-child(2){text-align:left}
 .bots-row .nowrap{white-space:nowrap}
 .bots-res{float:right;margin-left:10px;font-weight:700;font-variant-numeric:tabular-nums}
