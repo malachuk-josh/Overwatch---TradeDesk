@@ -141,6 +141,7 @@ export function applyOrders(trade, entry, stop = null, closes = [], oldStops = [
   trade.qty = filled;
   trade.entry = Number(entry.filled_avg_price);
   trade.entryAt = entry.filled_at || trade.entryAt || null;
+  if (entry.type) trade.entryType = entry.type;
   if (trade.status === "submitting") trade.status = "open";
   trade.resting = Boolean(stop) && !orderDone(stop);
   const exits = [stop, ...oldStops, ...closes].filter(Boolean).filter((o) => Number(o.filled_qty) > 0);
@@ -156,9 +157,16 @@ export function applyOrders(trade, entry, stop = null, closes = [], oldStops = [
       pnl: round(pnl), r: trade.risk ? round(pnl / trade.risk) : null,
     });
     trade.entry = round(trade.entry);
+    if (last.type) trade.exitType = last.type;
   }
   return trade;
 }
+
+/** The broker's order types for a trade. Trades closed before these were kept used market orders, or the resting stop. */
+export const orderTypes = (t) => ({
+  entryType: t.entryType || "market",
+  exitType: t.status === "closed" ? t.exitType || (t.how === "floor" ? "stop" : "market") : null,
+});
 
 /** Add a lead's entry for the day. Only the last few days are kept. An empty entry changes nothing. */
 export function writeNotebook(state, bot, day, text) {

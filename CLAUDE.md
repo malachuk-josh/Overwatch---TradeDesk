@@ -194,6 +194,7 @@ Hobby). A run settles open trades, closes what's out of time, then takes new one
 - Bots only buy SPY and QQQ options: calls for long, puts for short, near the money, two to nine days
   out (the swing trade goes further). `pickContract` chooses the contract and size. Two bots never hold the same contract, because
   Alpaca refuses a buy while another bot's sell order rests on it.
+- Entries and sales are market orders; the resting stop is a stop order. Each trade keeps the broker's order types (`orderTypes`), shown as MKT, LMT or STP badges on its card.
 - Options can't use bracket orders. A stop rests at Alpaca at half the premium; the plan's own stop and
   target (prices of SPY or QQQ) are checked at each run by `exitReason`.
 - Bots can set price alerts for the owner (`api/_botAlerts.js`): at most two each, checked in code, and

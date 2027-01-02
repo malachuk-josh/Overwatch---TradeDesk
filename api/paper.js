@@ -19,7 +19,7 @@ import * as broker from "./_alpaca.js";
 import { recap } from "./_paperRecap.js";
 import { addDevice, checkSubscription, hasDevice, publicKey, removeDevice, send, tradeNews } from "./_push.js";
 import { MAX_PER_BOT, checkAlerts, readAlerts, removeAlerts, setBotAlerts, standing, swingAlerts } from "./_botAlerts.js";
-import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
+import { BOTS, RULES, applyOrders, balanceNow, blocked, daysBetween, emptyState, equityOf, exitReason, hourBars, isOpen, openProfit, orderDone, orderTypes, ownRecord, pickContract, planProblem, profitDays, readNotebook, recordBalance, standings, tradesOn, writeNotebook } from "./_paperLogic.js";
 import {
   ALGO_CRON_DEFAULTS, THESIS_PERSONAS, algoIndicators, algoSignalAt, btEt, btFetchVix, cleanModelJson,
   deskSnapshot, thesisQualityIssues, thesisRequestBody,
@@ -516,8 +516,10 @@ export async function paperFacts(req, uid) {
 }
 
 /** What the app shows of a trade: no order ids. */
-const tradeView = ({ id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt }) =>
-  ({ id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt });
+const tradeView = (t) => {
+  const { id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt } = t;
+  return { id, bot, day, status, symbol, side, strike, expiry, qty, entry, stop, target, exit, how, pnl, openPnl, dayPnl, held, r, reason, note, entryAt, exitAt, ...orderTypes(t) };
+};
 
 async function status(req, uid) {
   const { account, worth, state, prices, today, owner } = await paperFacts(req, uid);

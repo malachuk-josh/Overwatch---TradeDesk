@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceNow, recordBalance, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, pickContract, planProblem, profitDays, standings } from "../api/_paperLogic.js";
+import { balanceNow, recordBalance, BOTS, RULES, applyOrders, blocked, emptyState, exitReason, hourBars, orderTypes, pickContract, planProblem, profitDays, standings } from "../api/_paperLogic.js";
 
 const price = { bid: 99.99, ask: 100.01, last: 100 };
 const long = { side: "long", symbol: "SPY", stop: 99, target: 102 };
@@ -108,6 +108,14 @@ describe("results", () => {
   });
   it("names the resting stop when that's what closed it", () => {
     expect(applyOrders(trade(), entry(), sell({ filled_avg_price: "1" }))).toMatchObject({ pnl: -500, r: -1, how: "floor" });
+  });
+  it("keeps the broker's order types, and knows what older trades used", () => {
+    const limit = applyOrders(trade({ why: "target" }), entry({ type: "limit" }), null, [sell({ type: "market" })]);
+    expect(orderTypes(limit)).toEqual({ entryType: "limit", exitType: "market" });
+    expect(orderTypes(applyOrders(trade(), entry({ type: "market" }), sell({ type: "stop" })))).toEqual({ entryType: "market", exitType: "stop" });
+    expect(orderTypes({ status: "closed", how: "target" })).toEqual({ entryType: "market", exitType: "market" });
+    expect(orderTypes({ status: "closed", how: "floor" })).toEqual({ entryType: "market", exitType: "stop" });
+    expect(orderTypes({ status: "open" })).toEqual({ entryType: "market", exitType: null });
   });
   it("ranks bots, marks open trades and measures drawdown", () => {
     const state = emptyState(1);
