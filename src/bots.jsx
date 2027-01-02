@@ -125,9 +125,9 @@ export const BotsTab = ({ auth, notify, theme, signIn = null }) => {
   const { setup, rows, trades, today, rules, notes, owner, notebooks = [] } = data;
   const nameOf = (id) => rows.find((r) => r.id === id)?.name || id;
   const kindOf = (id) => rows.find((r) => r.id === id)?.kind;
-  // Anything still open belongs with today's, whenever it was opened.
+  // Anything still open, or sold today, belongs with today's, whenever it was opened.
   const etDay = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  const isCurrent = (t) => t.day === etDay || !["closed", "void"].includes(t.status);
+  const isCurrent = (t) => t.day === etDay || t.exitAt?.startsWith(etDay) || !["closed", "void"].includes(t.status);
   const current = trades.filter(isCurrent), earlier = trades.filter((t) => !isCurrent(t));
   const tradeRow = (t) => (
     <div className="bots-row" key={t.id}>

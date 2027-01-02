@@ -1,6 +1,6 @@
 import { authUserId, redisCmd, RedisError } from "./_userStore.js";
 import { randomBytes } from "node:crypto";
-import { marketSession } from "../src/marketHours.js";
+import { closeMinute, holidayOn, marketSession } from "../src/marketHours.js";
 import { saveThesisRun, thesisRunEntry, validRunId } from "./_thesisRuns.js";
 
 const SYMBOLS = {
@@ -2724,6 +2724,18 @@ const indexLevels = (item, decimals = 0) => {
 // Prior COMPLETED weekly OHLC bar for a symbol (the in-progress current week is skipped), so weekly
 // pivots are projected from last week's range — the standard weekly pivot, and distinct from the
 // daily session levels. Includes the week-before's close for the change figure.
+
+// A week's levels start once its last session has closed and the delayed close is in: 4:20 PM Friday for stocks (an
+// early close or Thursday when Friday is a holiday), 5:20 PM for futures and the dollar, Sunday night UTC for crypto.
+export const weekClosed = (startSec, ysym, nowSec) => {
+  if (/-USD$/.test(ysym)) return startSec + 7 * 86400 <= nowSec;
+  const late = /=F$|^DX-Y/.test(ysym);
+  let last = addIsoDays(btEt(startSec).day, 4);
+  while (!late && holidayOn(last)) last = addIsoDays(last, -1);
+  const now = btEt(nowSec);
+  return now.day > last || (now.day === last && now.hour * 60 + now.minute >= (late ? 1020 : closeMinute(last)) + 20);
+};
+
 const fetchWeeklyBar = async (symbol) => {
   const ysym = YAHOO_SYMBOLS[symbol] || symbol;
   const scale = YAHOO_SCALE[symbol] || 1;
@@ -2733,9 +2745,10 @@ const fetchWeeklyBar = async (symbol) => {
   const bars = result?.indicators?.quote?.[0] || {};
   const closes = bars.close || [];
   const nowSec = Math.floor(Date.now() / 1000);
-  const complete = (i) => [bars.open?.[i], bars.high?.[i], bars.low?.[i], closes[i]].every(Number.isFinite) && ts[i] + 5 * 86400 < nowSec;
+  const complete = (i) => [bars.open?.[i], bars.high?.[i], bars.low?.[i], closes[i]].every(Number.isFinite) && weekClosed(ts[i], ysym, nowSec);
   const done = [];
-  for (let i = 0; i < closes.length; i++) if (complete(i)) done.push(i);
+  // Yahoo ends the list with a live bar inside the latest week, so a bar less than five days after the last one is skipped.
+  for (let i = 0; i < closes.length; i++) if ((!i || ts[i] - ts[i - 1] > 5 * 86400) && complete(i)) done.push(i);
   // Fallback to the last finite bar if the completed-week filter finds nothing (sparse data).
   let idx = done.length ? done[done.length - 1] : (() => { let j = closes.length - 1; while (j >= 0 && !Number.isFinite(closes[j])) j--; return j; })();
   if (idx < 0) return null;
@@ -3657,11 +3670,13 @@ const buildMarketOutlook = ({ news, points, timing }) => {
     .slice(0, 2)
     .map((item) => `${item.title}: ${item.note || "watch whether the headline changes index breadth, rates, or volatility."}`);
   const groups = points?.calendarGroups || {};
-  const current = [...(groups.today || [])]
+  // The "today" group rolls past a weekend, so go by the date.
+  const isToday = (event) => !event.date || event.date === isoDate();
+  const current = (groups.today || []).filter(isToday)
     .sort((a, b) => calendarPriority(a) - calendarPriority(b) || calendarSort(a, b))
     .slice(0, 2)
     .map((event) => `${event.time ? `${event.time} ` : ""}${event.event}: ${marketImpactForEvent(event)}`);
-  const upcoming = [...(groups.tomorrow || []), ...(groups.upcoming || [])]
+  const upcoming = [...(groups.today || []).filter((event) => !isToday(event)), ...(groups.tomorrow || []), ...(groups.upcoming || [])]
     .sort((a, b) => calendarPriority(a) - calendarPriority(b) || calendarSort(a, b))
     .slice(0, 2)
     .map((event) => `${event.date ? `${event.date} ` : ""}${event.time ? `${event.time} ` : ""}${event.event}: ${marketImpactForEvent(event)}`);

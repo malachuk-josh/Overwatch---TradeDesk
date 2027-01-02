@@ -7,6 +7,7 @@ import { readAlerts } from "./_botAlerts.js";
 import { loadThesisRuns, mergeThesisRuns } from "./_thesisRuns.js";
 import { isSafeId } from "./archive/_shared.js";
 import { PERSONAS } from "./_personas.js";
+import { dayName } from "../src/marketHours.js";
 
 const PAPER = {
   overview: "standings, open trades with their live profit, today's decisions, profit by day, and whether the desk is running",
@@ -78,6 +79,12 @@ const MAX_RESULT = 24_000;
 const TIMEOUT_MS = 15_000;
 const cut = (v, max) => (typeof v === "string" ? v.slice(0, max) : v);
 const parse = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+// The feed's "today" and "tomorrow" roll past weekends, so the leads get real day names.
+export const eventsByDay = ({ today = [], tomorrow = [], upcoming = [], recent = [] } = {}, now = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })) => {
+  const ahead = {};
+  for (const e of [...today, ...tomorrow, ...upcoming]) (ahead[e.date ? `${dayName(e.date, now)} ${e.date}` : "undated"] ||= []).push(e);
+  return { todayIs: now, ahead, recent };
+};
 const time = (at) => (at ? `${new Date(at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET` : null);
 const cents = (v) => Math.round(v * 100) / 100;
 
@@ -172,7 +179,7 @@ export async function marketSection({ section: what, symbol, search }, desk) {
     case "internals": return { quality, internals: points.internals, vix: points.vix };
     case "positioning": return { quality, positioning: points.positioning };
     case "levels": return { quality, ...Object.fromEntries(["spx", "ndx", "dji", "spy", "qqq", "dia", "es", "nq", "ym"].map((k) => [k.toUpperCase(), points[k]])) };
-    case "calendar": return { quality, events: points.calendarGroups, nextStructural: points.nextStructural };
+    case "calendar": return { quality, events: eventsByDay(points.calendarGroups), nextStructural: points.nextStructural };
     default: {
       const word = String(search || "").trim().toLowerCase();
       const all = news.headlines || [];

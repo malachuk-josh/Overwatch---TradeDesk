@@ -59,6 +59,12 @@ const etNow = (now) => {
   return { day, wd: weekday(at), mins: Number(p.hour) * 60 + Number(p.minute), tomorrow: iso(at + DAY) };
 };
 
+/** "Today", "Tomorrow" or the weekday, for a day (YYYY-MM-DD) seen from today. The calendar's groups roll past weekends, so name days with this. */
+export const dayName = (day, today) => {
+  const at = Date.parse(day), ahead = (at - Date.parse(today)) / DAY;
+  return ["Today", "Tomorrow"][ahead] || new Date(at).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
+};
+
 /** The stock market's session: { label, tone, holiday }. */
 export const marketSession = (now = new Date()) => {
   const { day, wd, mins } = etNow(now), holiday = holidayOn(day), early = closesEarly(day);
